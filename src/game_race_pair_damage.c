@@ -2,77 +2,80 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+static const sint16 event_points[13] = {5, 10, 15, 25, 5, 5, 10, 25, 50, 10, 60, 75, 500};
+
 static sint32 damage_add(sint32 a, sint32 b)
 {
     return (sint32)((uint32)a + (uint32)b);
 }
 
-static sint32 damage_accumulate(uint32 player, sint32 amount, uint32 event)
+static sint32 score_accumulate(uint32 player, sint32 amount, uint32 event)
 {
-    uint32 object = 0x80066E94u + player * 952u;
-    sint32 result = (sint16)r_u16(object + 4u);
-    if ((sint32)r_u32(0x80064C14u) >= (sint32)player)
+    RACE_STANDING *standing = &race_flow.standings[player];
+    sint32 result = standing->points;
+    if ((sint32)race_config.last_local_player >= (sint32)player)
     {
-        sint32 pending = (sint16)r_u16(object + 6u);
+        sint32 pending = standing->pending_points;
         if (pending >= 0)
         {
             result = damage_add(result, pending);
-            w_u16(object + 6u, (uint16)amount);
-            w_u32(object, r_u32(0x80064A30u));
+            standing->pending_points = (sint16)amount;
+            standing->score_tick = race_clock.tick;
         }
         else
             result = damage_add(result, amount);
     }
     else
         result = damage_add(result, amount);
-    w_u16(object + 4u, (uint16)result);
-    w_u8(object + 8u, (uint8)event);
+    standing->points = (sint16)result;
+    standing->popup_kind = (sint8)event;
     return result;
 }
 
-sint32 sub_8001532C(uint32 player, uint32 event)
+sint32 race_score_event(uint32 player, uint32 event)
 {
-    sint32 amount = (sint16)r_u16(0x800594B0u + event * 2u);
-    if (r_u8(0x800670C5u + player * 952u))
+    FUNCTION_MARKER(0x8001532Cu, "SLUS_009.69");
+    sint32 amount = event_points[event];
+    if (race_flow.standings[player].finished)
         return 0;
-    return damage_accumulate(player, amount, event);
+    return score_accumulate(player, amount, event);
 }
 
-sint32 sub_800153DC(uint32 player, sint32 strength)
+sint32 race_score_impact(uint32 player, sint32 strength)
 {
+    FUNCTION_MARKER(0x800153DCu, "SLUS_009.69");
     uint32 i;
-    if (strength < (sint32)r_u16(r_u32(0x800651E4u) + 0xB1Cu))
+    if (strength < (sint32)level_info.damage_threshold[0])
         return 0;
     for (i = 0; i < 3u; ++i)
     {
-        if (strength < (sint32)r_u16(r_u32(0x800651E4u) + 0xB1Eu + i * 2u))
+        if (strength < (sint32)level_info.damage_threshold[i + 1u])
         {
-            sint32 amount = (sint16)r_u16(0x800594BAu + i * 2u);
-            if (r_u8(0x800670C5u + player * 952u))
+            sint32 amount = event_points[i + 5u];
+            if (race_flow.standings[player].finished)
                 return 0;
-            return damage_accumulate(player, amount, i + 5u);
+            return score_accumulate(player, amount, i + 5u);
         }
     }
-    /* Read the amount before the disabled flag branch */
-    i = r_u8(0x800670C5u + player * 952u);
+    i = race_flow.standings[player].finished;
     {
-        sint32 amount = (sint16)r_u16(0x800594C0u);
+        sint32 amount = event_points[8];
         if (i)
             return 0;
-        return damage_accumulate(player, amount, 8u);
+        return score_accumulate(player, amount, 8u);
     }
 }
 
-sint32 sub_80030110(uint32 player, uint32 region, sint32 strength)
+sint32 vehicle_apply_damage(uint32 player, uint32 region, sint32 strength)
 {
-    uint32 object = 0x80066D14u + player * 952u, address;
+    FUNCTION_MARKER(0x80030110u, "SLUS_009.69");
+    uint32 object = 0x80066D14u + player * 952u;
     sint32 old, value, increment, limit;
-    if (r_u8(0x800670C5u + player * 952u) || r_u32(0x80064A44u))
+    if (race_flow.standings[player].finished || race_flow.finish_state)
         return 0;
-    if ((r_u8(object + 378u) & 0x41u) || !strength)
+    if ((vehicle_damage[player].flags & 0x41u) || !strength)
         return 0;
-    address = object + 338u + region * 2u;
-    old = (sint16)r_u16(address);
+    old = vehicle_damage[player].region[region];
     value = damage_add(old, strength);
     if (value > 1024)
         value = 1024;
@@ -85,10 +88,10 @@ sint32 sub_80030110(uint32 player, uint32 region, sint32 strength)
     }
     if (old != value)
     {
-        w_u16(address, (uint16)value);
-        sub_80030470(player, object, region, value);
+        vehicle_damage[player].region[region] = (sint16)value;
+        vehicle_update_damage_region(player, object, region, value);
     }
-    old = (sint16)r_u16(object + 362u);
+    old = vehicle_damage[player].region[12];
     increment = strength >> 3;
     value = damage_add(old, increment);
     if (value > 1024)
@@ -102,26 +105,26 @@ sint32 sub_80030110(uint32 player, uint32 region, sint32 strength)
     }
     if (old != value)
     {
-        w_u16(object + 362u, (uint16)value);
-        sub_80030470(player, object, 12u, value);
+        vehicle_damage[player].region[12] = (sint16)value;
+        vehicle_update_damage_region(player, object, 12u, value);
     }
-    old = (sint16)r_u16(object + 320u);
-    limit = (sint16)r_u16(object + 322u);
+    old = vehicle_damage[player].total;
+    limit = vehicle_damage[player].limit;
     value = damage_add(old, strength);
     if (limit < value)
     {
-        sub_800302F8(player, object);
+        vehicle_destroy(player, object);
         return -1;
     }
     {
-        uint32 flags = r_u8(object + 378u);
-        w_u16(object + 320u, (uint16)value);
+        uint32 flags = vehicle_damage[player].flags;
+        vehicle_damage[player].total = (sint16)value;
         if (!(flags & 2u))
         {
-            limit = (sint16)r_u16(object + 322u);
+            limit = vehicle_damage[player].limit;
             if (damage_add(limit, -(limit / 4)) < value)
             {
-                w_u8(object + 378u, (uint8)(flags | 2u));
+                vehicle_damage[player].flags = (uint8)(flags | 2u);
                 return -2;
             }
         }

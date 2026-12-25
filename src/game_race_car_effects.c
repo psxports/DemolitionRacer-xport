@@ -2,12 +2,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#define R32(a) (*(uint32 *)psx_addr((a), 4u))
-#define R16(a) (*(uint16 *)psx_addr((a), 2u))
-#define R8(a) (*(uint8 *)psx_addr((a), 1u))
-extern uint32 game_800A8848(uint32 template_address, const VECTOR *position, const SVECTOR *rotation, const SVECTOR *scale, uint32 flags);
 uint32 sub_80043450(uint32 x, uint32 z);
-uint32 sub_8001685C(uint32 state);
+
+/* TODO Identify input effect origins two and three */
+SVECTOR vehicle_effect_origins[VEHICLE_EFFECT_ORIGIN_COUNT];
 
 static void car_effect_pending(uint32 target, uint32 first, uint32 second, uint32 third)
 {
@@ -19,8 +17,8 @@ static void car_effect_pending(uint32 target, uint32 first, uint32 second, uint3
 static uint32 car_effect_facing(uint32 player)
 {
     uint32 object = 0x80066D14u + player * 952u;
-    uint32 x = R32(object + 100u) - R32(0x8007A9D4u), z = R32(object + 108u) - R32(0x8007A9DCu);
-    uint32 rotation = R32(object + 128u), magnitude = rotation, heading, delta;
+    uint32 x = (uint32)vehicle_position[((object - 0x80066D14u) / 952u)][0] - (uint32)race_camera[0].pos[0], z = (uint32)vehicle_position[((object - 0x80066D14u) / 952u)][2] - (uint32)race_camera[0].pos[2];
+    uint32 rotation = (uint32)vehicle_angles[(object - 0x80066D14u) / 952u][1], magnitude = rotation, heading, delta;
     sint32 remainder;
     if ((sint32)rotation < 0)
         magnitude = 0u - rotation;
@@ -48,183 +46,179 @@ static uint32 car_effect_facing(uint32 player)
     return !(delta + 2047u < 2047u);
 }
 
-void game_800AFC88(uint32 player)
+void vehicle_update_lights(uint32 player)
 {
-    uint32 object = 0x80066D14u + player * 952u;
-    uint32 flags = R8(object + 377u), first = R32(0x800C6B40u + player * 8u), second = R32(0x800C6B44u + player * 8u);
+    FUNCTION_MARKER(0x800AFC88u, "GAME.BIN");
+    uint32 flags = vehicle_damage[player].light_mask;
+    RACE_EFFECT *first = race_effects.lights[player][0], *second = race_effects.lights[player][1];
     if (!car_effect_facing(player))
         return;
-    if (R8(object + 19u))
+    if (vehicle_drive[player].braking)
     {
-        sub_80019C6C(player, flags & 48u);
+        vehicle_upload_lights(player, flags & 48u);
         if (flags & 16u)
         {
-            R8(first + 120u) = 55u;
-            R8(first + 121u) = 55u;
-            R8(first + 122u) = 55u;
+            first->color[0] = 55u;
+            first->color[1] = 55u;
+            first->color[2] = 55u;
         }
         if (flags & 32u)
         {
-            R8(second + 120u) = 55u;
-            R8(second + 121u) = 55u;
-            R8(second + 122u) = 55u;
+            second->color[0] = 55u;
+            second->color[1] = 55u;
+            second->color[2] = 55u;
         }
     }
     else
     {
-        sub_80019C6C(player, 0u);
-        R8(first + 120u) = 0u;
-        R8(first + 121u) = 0u;
-        R8(first + 122u) = 0u;
-        R8(second + 120u) = 0u;
-        R8(second + 121u) = 0u;
-        R8(second + 122u) = 0u;
+        vehicle_upload_lights(player, 0u);
+        first->color[0] = 0u;
+        first->color[1] = 0u;
+        first->color[2] = 0u;
+        second->color[0] = 0u;
+        second->color[1] = 0u;
+        second->color[2] = 0u;
     }
-    sub_80019C6C(player, R8(object + 21u) ? 0u : flags & 3u);
+    vehicle_upload_lights(player, vehicle_drive[player].brake_latch ? 0u : flags & 3u);
 }
 
-void game_800AFE28(uint32 player)
+void vehicle_position_lights(uint32 player)
 {
-    uint32 object = 0x80066D14u + player * 952u, model = R32(object), i, component;
+    FUNCTION_MARKER(0x800AFE28u, "GAME.BIN");
+    uint32 i;
     SVECTOR positions[2];
     for (i = 0u; i < 2u; ++i)
     {
-        positions[i].vx = (sint16)R16(model + 96u + i * 8u);
-        positions[i].vy = (sint16)R16(model + 98u + i * 8u);
-        positions[i].vz = (sint16)R16(model + 100u + i * 8u);
+        positions[i].vx = vehicle_effect_origins[i].vx;
+        positions[i].vy = vehicle_effect_origins[i].vy;
+        positions[i].vz = vehicle_effect_origins[i].vz;
         positions[i].pad = 0;
     }
-    if (R8(0x80059A28u + player) != 2u)
+    if (race_flow.control_kind[player] != 2u)
     {
-        uint32 car = R32(object + 24u), vertices = car + R32(car + 44u), bank = R32(0x80065210u) * 8u;
+        const uint8 *data = vehicle_models[player].current.data;
+        const MODEL_HEADER *header = (const MODEL_HEADER *)data;
+        const uint8 *vertices = data + header->vertices_offset;
         for (i = 0u; i < 2u; ++i)
         {
-            uint32 vertex = vertices + R32(0x800BF77Cu + bank + i * 4u);
-            sint16 *values = &positions[i].vx;
-            for (component = 0u; component < 3u; ++component)
-                values[component] = (sint16)((uint16)values[component] + R16(vertex + component * 2u) - R16(0x800C6BD0u + i * 8u + component * 2u));
+            const uint8 *vertex = vertices + vehicle_effect_mounts[race_config.primary_vehicle].light_offset[i];
+            positions[i].vx = (sint16)((uint16)positions[i].vx + xport_load_le16(vertex + 0u) - race_effects.light_origin[i][0]);
+            positions[i].vy = (sint16)((uint16)positions[i].vy + xport_load_le16(vertex + 2u) - race_effects.light_origin[i][1]);
+            positions[i].vz = (sint16)((uint16)positions[i].vz + xport_load_le16(vertex + 4u) - race_effects.light_origin[i][2]);
         }
     }
     for (i = 0u; i < 2u; ++i)
     {
         VECTOR output;
         gte_transform_raw(&positions[i], &output);
-        R32(R32(0x800C6B40u + player * 8u + i * 4u) + 92u) = (uint32)output.vx << 8;
-        R32(R32(0x800C6B40u + player * 8u + i * 4u) + 96u) = (uint32)output.vy << 8;
-        R32(R32(0x800C6B40u + player * 8u + i * 4u) + 100u) = (uint32)output.vz << 8;
+        race_effects.lights[player][i]->position[0] = (uint32)output.vx << 8;
+        race_effects.lights[player][i]->position[1] = (uint32)output.vy << 8;
+        race_effects.lights[player][i]->position[2] = (uint32)output.vz << 8;
     }
-    R8(R32(0x800C6B40u + player * 8u) + 11u) &= 127u;
-    R8(R32(0x800C6B44u + player * 8u) + 11u) &= 127u;
+    race_effects.lights[player][0]->flags &= 127u;
+    race_effects.lights[player][1]->flags &= 127u;
 }
 
-static sint16 car_effect_velocity(uint32 object, uint32 offset, uint32 random, uint32 mask, sint32 bias)
+static sint16 car_effect_velocity(const sint32 velocity[3], uint32 axis, uint32 random, uint32 mask, sint32 bias)
 {
-    uint32 value = (uint32)((sint32)R32(object + offset) >> 4) * 7u;
+    uint32 value = (uint32)(velocity[axis] >> 4) * 7u;
     if ((sint32)value < 0)
         value += 7u;
     return (sint16)((uint32)((sint32)value >> 3) + (random & mask) + (uint32)bias);
 }
 
-void game_800AF0BC(uint32 player)
+void vehicle_emit_damage_effects(uint32 player)
 {
-    uint32 object = 0x80066D14u + player * 952u, time, template_address, random;
+    FUNCTION_MARKER(0x800AF0BCu, "GAME.BIN");
+    uint32 time, random;
     VECTOR position;
-    SVECTOR velocity, scale;
-    if ((R32(object + 376u) & 0x30000u) != 0x20000u)
+    SVECTOR velocity, scale = {0};
+    if ((vehicle_damage[player].flags & 3u) != 2u)
         return;
-    memcpy(&scale, psx_addr(0x8008BB80u, 8u), 8u);
-    ++R16(object + 80u);
-    gte_transform_raw((const SVECTOR *)psx_addr(0x800BF5D8u + R32(0x80065210u) * 8u, 8u), &position);
+    ++vehicle_damage[player].effect_ticks;
+    gte_transform_raw(&vehicle_effect_mounts[race_config.primary_vehicle].smoke, &position);
     position.vx = (sint32)((uint32)position.vx << 8);
     position.vy = (sint32)((uint32)position.vy << 8);
     position.vz = (sint32)((uint32)position.vz << 8);
-    if ((sint16)R16(object + 80u) >= 451)
+    if ((sint16)vehicle_damage[player].effect_ticks >= 451)
     {
         if (randPSX() & 15u)
             return;
         position.vx = (sint32)((uint32)position.vx - 8192u + (uint32)((sint32)randPSX() % 16384));
         position.vz = (sint32)((uint32)position.vz - 8192u + (uint32)((sint32)randPSX() % 16384));
         random = randPSX();
-        velocity.vx = car_effect_velocity(object, 112u, random, 511u, -256);
-        velocity.vy = (sint16)(((sint32)R32(object + 116u) >> 5) + 800);
+        velocity.vx = car_effect_velocity(vehicle_velocity[player], 0u, random, 511u, -256);
+        velocity.vy = (sint16)(((sint32)(uint32)vehicle_velocity[player][1] >> 5) + 800);
         random = randPSX();
-        velocity.vz = car_effect_velocity(object, 120u, random, 511u, -256);
+        velocity.vz = car_effect_velocity(vehicle_velocity[player], 2u, random, 511u, -256);
         velocity.pad = 0;
-        game_800A8848(0x800BF0D8u, &position, &velocity, &scale, 32u);
+        effect_spawn_sprite(race_effects.frames.smoke, &position, &velocity, &scale, 32u);
         return;
     }
-    time = R32(0x80064A30u);
+    time = race_clock.tick;
     if (time / 3u * 3u == time - 1u)
     {
-        velocity.vx = car_effect_velocity(object, 112u, 0u, 0u, 0);
-        velocity.vy = (sint16)(((sint32)R32(object + 116u) >> 5) + 800);
-        velocity.vz = car_effect_velocity(object, 120u, 0u, 0u, 0);
+        velocity.vx = car_effect_velocity(vehicle_velocity[player], 0u, 0u, 0u, 0);
+        velocity.vy = (sint16)(((sint32)(uint32)vehicle_velocity[player][1] >> 5) + 800);
+        velocity.vz = car_effect_velocity(vehicle_velocity[player], 2u, 0u, 0u, 0);
         velocity.pad = 0;
-        game_800A8848(0x800BF118u, &position, &velocity, &scale, 12u);
+        effect_spawn_sprite(race_effects.frames.burn, &position, &velocity, &scale, 12u);
     }
-    time = R32(0x80064A30u);
+    time = race_clock.tick;
     if (time / 3u * 3u != time)
         return;
     random = randPSX();
-    velocity.vx = car_effect_velocity(object, 112u, random, 127u, -64);
-    velocity.vy = (sint16)(((sint32)R32(object + 116u) >> 5) + 800);
+    velocity.vx = car_effect_velocity(vehicle_velocity[player], 0u, random, 127u, -64);
+    velocity.vy = (sint16)(((sint32)(uint32)vehicle_velocity[player][1] >> 5) + 800);
     random = randPSX();
-    velocity.vz = car_effect_velocity(object, 120u, random, 127u, -64);
+    velocity.vz = car_effect_velocity(vehicle_velocity[player], 2u, random, 127u, -64);
     velocity.pad = 0;
-    template_address = 0x800BF0F8u;
-    game_800A8848(template_address, &position, &velocity, &scale, 32u);
+    effect_spawn_sprite(race_effects.frames.heavy_smoke, &position, &velocity, &scale, 32u);
 }
 
-void game_800AEC08(uint32 player)
+void vehicle_emit_destruction(uint32 player)
 {
-    sint32 state = (sint8)R8(0x800C6BC0u + player);
-    uint32 object = 0x80066D14u + player * 952u, geometry, component;
+    FUNCTION_MARKER(0x800AEC08u, "GAME.BIN");
+    sint32 state = race_effects.damage_stage[player];
+    const SVECTOR *origin;
     VECTOR position;
-    SVECTOR velocity = {0}, scale;
+    SVECTOR velocity = {0}, scale = {0};
     if (state >= 3)
     {
-        game_800AEDDC(player);
+        vehicle_update_fire(player);
         return;
     }
-    if (R32(0x800C6AFCu + player * 4u) != R32(0x80064A30u) + (R32(0x80064C14u) ? 3u : 7u))
+    if (race_effects.damage_deadline[player] != race_clock.tick + (race_config.last_local_player ? 3u : 7u))
         return;
-    memcpy(&scale, psx_addr(0x8008BB80u, 8u), 8u);
-    velocity.vx = (sint16)((sint32)R32(object + 112u) >> 4);
+    velocity.vx = (sint16)((sint32)(uint32)vehicle_velocity[player][0] >> 4);
     velocity.vy = 210;
-    velocity.vz = (sint16)((sint32)R32(object + 120u) >> 4);
-    geometry = 0x800BF618u + (R32(0x80065210u) * 5u + (uint32)state) * 8u;
-    for (component = 0; component < 3u; ++component)
-    {
-        uint32 value = (R32(object + 168u + component * 4u) + (uint32)(sint32)(sint16)R16(geometry + component * 2u)) << 8;
-        if (component == 0u)
-            position.vx = (sint32)value;
-        else if (component == 1u)
-            position.vy = (sint32)value;
-        else
-            position.vz = (sint32)value;
-    }
+    velocity.vz = (sint16)((sint32)(uint32)vehicle_velocity[player][2] >> 4);
+    origin = &vehicle_effect_mounts[race_config.primary_vehicle].fire[state];
+    position.vx = (sint32)(((uint32)vehicle_orientation[player].transform.t[0] + (uint32)(sint32)origin->vx) << 8);
+    position.vy = (sint32)(((uint32)vehicle_orientation[player].transform.t[1] + (uint32)(sint32)origin->vy) << 8);
+    position.vz = (sint32)(((uint32)vehicle_orientation[player].transform.t[2] + (uint32)(sint32)origin->vz) << 8);
     position.pad = 0;
-    game_800A8848(0x800BF498u, &position, &velocity, &scale, 24u);
+    effect_spawn_sprite(race_effects.frames.explosion, &position, &velocity, &scale, 24u);
 }
 
 void game_800B24B4(uint32 object)
 {
-    sint32 strength = (sint32)R32(object + 900u), other = (sint32)R32(object + 896u), type;
+    sint32 strength = vehicle_motion[(object - 0x80066D14u) / 952u].front_grip_loss, other = vehicle_motion[(object - 0x80066D14u) / 952u].rear_grip_loss, type;
     uint32 classification = 0u;
     if (strength < other)
         strength = other;
-    if (R8(object + 938u))
+    if (vehicle_drive[(object - 0x80066D14u) / 952u].wheelspin_mask)
         strength = 32767;
-    if (R8(object + 940u) == 1u || R8(object + 942u) == 15u)
+    if (vehicle_motion[(object - 0x80066D14u) / 952u].recovery_mode == 1u || vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask == 15u)
         strength = 0;
     if (strength)
-        classification = sub_8001685C(object + 88u);
-    sub_8001D070(classification, (uint32)strength, R8(object + 937u));
-    game_800B1804(object, R32(object + 900u));
-    game_800B1A70(object, R32(object + 896u));
-    type = (sint16)R16(R32(object + 4u) + 118u);
+        classification = track_surface_type((const TRACK_LOCATION *)&vehicle_track[(((object) - 0x80066D14u) / 952u)]);
+    sub_8001D070(classification, (uint32)strength, vehicle_motion[(object - 0x80066D14u) / 952u].owner);
+    vehicle_update_front_trails((object - 0x80066D14u) / 952u, (uint32)vehicle_motion[(object - 0x80066D14u) / 952u].front_grip_loss);
+    vehicle_update_rear_trails((object - 0x80066D14u) / 952u, (uint32)vehicle_motion[(object - 0x80066D14u) / 952u].rear_grip_loss);
+    type = vehicle_drive[(object - 0x80066D14u) / 952u].spec->driven_axles;
     if (type == 2 || type == 3)
-        game_800B1F98(object, R8(object + 938u));
+        vehicle_front_wheelspin(object, vehicle_drive[(object - 0x80066D14u) / 952u].wheelspin_mask);
     if (type == 1 || type == 3)
-        game_800B1D30(object, R8(object + 938u));
+        vehicle_rear_wheelspin(object, vehicle_drive[(object - 0x80066D14u) / 952u].wheelspin_mask);
 }

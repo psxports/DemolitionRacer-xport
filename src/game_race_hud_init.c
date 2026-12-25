@@ -1,11 +1,189 @@
-#include "draft_signatures.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* Full GAME A22AC glyph coordinates and proportional widths */
-void game_800A22AC(uint32 *u, uint32 *v, uint32 character, uint32 *width, uint32 proportional)
+#include "draft_signatures.h"
+#include "psx_gpu.h"
+
+const HUD_LABELS hud_labels[5] = {
+    {
+        "NOT TRANSLATED",
+        "NOT TRANSLATED",
+        "WRONG WAY",
+        "TIME",
+        "POINTS",
+        "POSITION",
+        "   CARS ",
+        "LAP",
+        "FINAL LAP"
+    },
+    {
+        "NOT TRANSLATED",
+        "NOT TRANSLATED",
+        "MAUVAISE DIRECTION",
+        "TEMP",
+        "POINTS",
+        "POSITION",
+        "VOITURES",
+        "TOU",
+        "DERNIER T"
+    },
+    {
+        "NOT TRANSLATED",
+        "NOT TRANSLATED",
+        "CAMINO EQUIVOCADO",
+        "TIEM",
+        "PUNTUA",
+        "POSICIyN",
+        "COCHES\000\000",
+        "VUE",
+        "ULTIMA VU"
+    },
+    {
+        "NOT TRANSLATED",
+        "90 SPIN",
+        "FALSCHE RICHTUNG",
+        "ZEIT",
+        "PUNKTE",
+        "POSITION",
+        "FAHRZEUG",
+        "RUN",
+        "LETZTE RU"
+    },
+    {
+        "90 SPIN",
+        "ROTATION DE 90",
+        "SENSO SBAGLIATO",
+        "TEMP",
+        "PUNTI\000",
+        "POSIZION",
+        "AUTO\000\000\000\000",
+        "GIR",
+        "GIRO FINA"
+    }
+};
+
+HUD_TEXTURES hud_textures;
+HUD_TIMER hud_timer;
+HUD_PANEL_PACKETS hud_panel_packets;
+HUD_SPEED_PACKETS hud_speed_packets;
+HUD_STATS_PACKETS hud_stats_packets;
+POLY_F4 hud_backdrop[HUD_BG_COUNT];
+
+typedef struct HUD_POPUP_ROUTE
 {
+    HUD_POINT start;
+    HUD_POINT end;
+    sint16 step;
+} HUD_POPUP_ROUTE;
+
+static const HUD_POPUP_ROUTE hud_popup_routes[5] = {
+    {{168, 132}, {294, 46}, 4},
+    {{170, 48}, {296, 32}, 4},
+    {{170, 48}, {296, 32}, 4},
+    {{88, 104}, {136, 36}, 3},
+    {{88, 104}, {136, 36}, 3}
+};
+
+const HUD_LAYOUT *hud_layout;
+
+static const HUD_LAYOUT hud_layouts[3] = {
+    {
+        {{236, 152}, {236, 152}},
+        {{208, 197}, {208, 197}},
+        {{219, 204}, {219, 204}},
+        {{229, 210}, {229, 210}},
+        {{252, 206}, {252, 206}},
+        {{271, 187}, {271, 187}},
+        {{274, 22}, {274, 22}},
+        {{238, 34}, {238, 34}},
+        {{235, 32}, {235, 32}},
+        {{130, 22}, {130, 22}},
+        {{175, 38}, {175, 38}},
+        {{154, 38}, {154, 38}},
+        {{147, 30}, {147, 30}},
+        {{134, 31}, {134, 31}},
+        {{16, 22}, {16, 22}},
+        {{63, 38}, {63, 38}},
+        {{31, 38}, {31, 38}},
+        {{23, 30}, {23, 30}},
+        {{21, 31}, {21, 31}},
+        {{16, 48}, {16, 48}},
+        {{262, 22}, {262, 22}},
+        {{295, 34}, {295, 34}},
+        {{235, 32}, {235, 32}},
+        {{23, 211}, {23, 211}},
+        {{20, 157}, {20, 157}},
+        {{16, 58}, {16, 58}},
+        {{80, 120}, {80, 120}}
+    },
+    {
+        {{276, 72}, {276, 72}},
+        {{248, 87}, {248, 87}},
+        {{259, 94}, {259, 94}},
+        {{269, 100}, {269, 100}},
+        {{292, 96}, {292, 96}},
+        {{301, 77}, {301, 77}},
+        {{284, 28}, {284, 12}},
+        {{248, 41}, {248, 25}},
+        {{245, 39}, {245, 23}},
+        {{50, 24}, {50, 8}},
+        {{95, 40}, {95, 24}},
+        {{74, 40}, {74, 24}},
+        {{67, 32}, {67, 16}},
+        {{54, 33}, {54, 17}},
+        {{8, 24}, {8, 8}},
+        {{55, 40}, {55, 24}},
+        {{23, 40}, {23, 24}},
+        {{15, 32}, {15, 16}},
+        {{13, 33}, {13, 17}},
+        {{8, 56}, {8, 40}},
+        {{272, 24}, {272, 8}},
+        {{305, 36}, {305, 20}},
+        {{245, 34}, {245, 18}},
+        {{11, 106}, {11, 106}},
+        {{8, 52}, {8, 52}},
+        {{8, 150}, {8, 150}},
+        {{116, 60}, {116, 60}}
+    },
+    {
+        {{116, 152}, {116, 152}},
+        {{88, 197}, {88, 197}},
+        {{99, 204}, {99, 204}},
+        {{109, 210}, {109, 210}},
+        {{132, 206}, {132, 206}},
+        {{151, 187}, {151, 187}},
+        {{129, 18}, {128, 18}},
+        {{93, 31}, {93, 31}},
+        {{88, 28}, {88, 28}},
+        {{40, 18}, {40, 18}},
+        {{80, 35}, {80, 35}},
+        {{60, 35}, {60, 35}},
+        {{55, 27}, {55, 27}},
+        {{37, 28}, {37, 28}},
+        {{6, 18}, {6, 18}},
+        {{46, 35}, {46, 35}},
+        {{14, 35}, {14, 35}},
+        {{6, 27}, {6, 27}},
+        {{1, 28}, {1, 28}},
+        {{6, 48}, {6, 48}},
+        {{106, 18}, {106, 18}},
+        {{139, 30}, {139, 30}},
+        {{87, 28}, {87, 28}},
+        {{8, 216}, {8, 216}},
+        {{5, 162}, {5, 162}},
+        {{6, 56}, {6, 56}},
+        {{36, 100}, {36, 100}}
+    }
+};
+
+const HUD_PALETTE hud_palette_defaults = {{0, 0, 16, 1}};
+HUD_PALETTE hud_palette;
+
+/* Full GAME A22AC glyph coordinates and proportional widths */
+static void hud_glyph_metrics(uint32 *u, uint32 *v, uint32 character, uint32 *width, uint32 proportional)
+{
+    FUNCTION_MARKER(0x800A22ACu, "GAME.BIN");
     uint32 c = character & 255u;
     if (c >= 98u)
     {
@@ -57,353 +235,395 @@ static uint32 hud_divide(uint32 numerator, uint32 denominator)
 }
 
 /* Texture coordinates use the original descriptor byte fields */
-static void hud_uv(uint32 packet, uint32 texture, uint32 left, uint32 right, uint32 top, uint32 bottom)
+static void hud_uv(POLY_FT4 *packet, const TEXTURE_RECORD *texture, uint32 left, uint32 right, uint32 top, uint32 bottom)
 {
-    w_u8(packet + 12u, (uint8)(r_u8(texture + 24u) + left));
-    w_u8(packet + 13u, (uint8)(r_u8(texture + 25u) + top));
-    w_u8(packet + 20u, (uint8)(r_u8(texture + 24u) + right));
-    w_u8(packet + 21u, (uint8)(r_u8(texture + 25u) + top));
-    w_u8(packet + 28u, (uint8)(r_u8(texture + 24u) + left));
-    w_u8(packet + 29u, (uint8)(r_u8(texture + 25u) + bottom));
-    w_u8(packet + 36u, (uint8)(r_u8(texture + 24u) + right));
-    w_u8(packet + 37u, (uint8)(r_u8(texture + 25u) + bottom));
+    setUV4(packet, texture->u + left, texture->v + top,
+        texture->u + right, texture->v + top,
+        texture->u + left, texture->v + bottom,
+        texture->u + right, texture->v + bottom);
 }
 
-static void hud_xy(uint32 packet, uint32 x, uint32 y, uint32 width, uint32 height)
+static void hud_xy(POLY_FT4 *packet, uint32 x, uint32 y, uint32 width, uint32 height)
 {
-    w_u16(packet + 8u, (uint16)x);
-    w_u16(packet + 10u, (uint16)y);
-    w_u16(packet + 16u, (uint16)(x + width));
-    w_u16(packet + 18u, (uint16)y);
-    w_u16(packet + 24u, (uint16)x);
-    w_u16(packet + 26u, (uint16)(y + height));
-    w_u16(packet + 32u, (uint16)(x + width));
-    w_u16(packet + 34u, (uint16)(y + height));
+    setXY4(packet, x, y, x + width, y, x, y + height, x + width, y + height);
 }
 
-static void hud_texture(uint32 packet, uint32 texture)
+static void hud_texture(POLY_FT4 *packet, const TEXTURE_RECORD *texture)
 {
-    w_u16(packet + 22u, r_u16(texture + 8u));
-    w_u16(packet + 14u, r_u16(texture + 10u));
+    packet->p[1].attr = texture->tpage;
+    packet->p[0].attr = texture->clut;
 }
 
-static void hud_header(uint32 packet)
+static void hud_header(POLY_FT4 *packet)
 {
-    w_u8(packet + 3u, 9u);
-    w_u8(packet + 7u, 0x2Cu);
+    setPolyFT4(packet);
 }
 
-static void hud_rgb(uint32 packet, uint32 red, uint32 green, uint32 blue)
+static void hud_rgb(void *packet, uint32 red, uint32 green, uint32 blue)
 {
-    w_u8(packet + 4u, (uint8)red);
-    w_u8(packet + 5u, (uint8)green);
-    w_u8(packet + 6u, (uint8)blue);
+    setRGB0(packet, red, green, blue);
 }
 
-static uint32 hud_coordinate(uint32 layout, uint32 offset)
-{
-    return (uint32)(int32_t)(int16_t)r_u16(layout + offset);
-}
 
-static void hud_glyph(uint32 packet, uint32 texture, uint32 character, uint32 *x, uint32 y, uint32 flags, uint32 yellow)
+
+static void hud_glyph(POLY_FT4 *packet, const TEXTURE_RECORD *texture, uint32 character, uint32 *x, uint32 y, uint32 flags, uint32 yellow)
 {
     uint32 u, v, width;
     hud_header(packet);
-    game_800A22AC(&u, &v, character, &width, 1u);
+    hud_glyph_metrics(&u, &v, character, &width, 1u);
     hud_uv(packet, texture, u, u + width, v, v + 8u);
     *x += width;
     hud_xy(packet, *x, y, width, 8u);
     if (yellow != 0u)
         hud_rgb(packet, 128u, 128u, 0u);
     hud_texture(packet, texture);
-    w_u8(packet + 7u, (uint8)((r_u8(packet + 7u) & 0xFCu) | flags));
+    packet->rgbc.code = (uint8)((packet->rgbc.code & 0xFCu) | flags);
 }
 
 /* Full original GAME 9FB80 initialization before the two display-buffer loops */
 static void hud_initial_state(void)
 {
-    uint32 layout, state = r_u32(0x80064C14u), mode, first, last, destination, source;
+    const HUD_LAYOUT *layout;
+    uint32 state = race_config.last_local_player, mode, first, last;
+    HUD_POPUP_PATH *destination;
+    const HUD_POPUP_ROUTE *source;
+    const TEXTURE_RECORD *car_tex;
     if (state != 0u)
-        layout = r_u32(0x80064B68u) == 0u ? 0x800BEAC8u : 0x800BEBA0u;
+        layout = race_config.split_vertical == 0u ? hud_layouts + 1u : hud_layouts + 2u;
     else
-        layout = 0x800BE9F0u;
-    w_u32(0x800C4030u, layout);
-    w_u32(0x800C4004u, 0u);
-    w_u32(0x800C4000u, 0u);
-    w_u16(0x800C4082u, 0u);
-    w_u16(0x800C4080u, 0u);
-    w_u16(0x800C408Au, 0u);
-    w_u16(0x800C4088u, 0u);
-    w_u8(0x800C4090u, 127u);
+        layout = hud_layouts;
+    hud_layout = layout;
+    hud_wrong_way.count[1] = 0u;
+    hud_wrong_way.count[0] = 0u;
+    hud_lap_flash.count[1] = 0u;
+    hud_lap_flash.count[0] = 0u;
+    hud_lap_flash.ticks[1] = 0u;
+    hud_lap_flash.ticks[0] = 0u;
+    hud_start.phase = 127u;
     w_u32(0x800C0B10u, 0u);
     w_u32(0x800C0B14u, 0u);
-    w_u32(0x800BEEA8u, 0u);
-    w_u32(0x800BEEACu, 0u);
-    w_u32(0x800BEEB0u, 0u);
-    w_u32(0x800C0B18u, 0u);
+    hud_start.released = 0u;
+    hud_start.done = 0u;
+    hud_start.start_tick = 0u;
+    hud_health_flash_tick = 0u;
     w_u32(0x800BEEB4u, 0u);
-    w_u32(0x800BEEA4u, 0u);
-    w_u32(0x800C0F3Cu, sub_80039ADC(0x8008B9D8u));
-    w_u32(0x800C0F40u, sub_80039ADC(0x8008B9E0u));
-    w_u32(0x800C0F44u, sub_80039ADC(0x8008B9E8u));
-    w_u32(0x800C0F48u, sub_80039ADC(0x8008B9F0u));
-    w_u32(0x800C0CB8u, sub_80039ADC(r_u32(0x80064BB8u) != 0u ? 0x8008B9F8u : 0x8008B9FCu));
-    w_u32(0x800C0C64u, sub_80039ADC(0x8008BA00u));
-    w_u32(0x800C0C10u, sub_80039ADC(0x8008BA08u));
-    w_u32(0x800C0B6Cu, sub_80039ADC(0x8008BA10u));
-    source = sub_80039ADC(0x8008BA14u);
-    mode = r_u32(0x80064B68u);
-    state = r_u32(0x80064C14u);
+    race_clock.elapsed = 0u;
+    hud_textures.numbers = texture_lookup("Numbers");
+    hud_textures.small2 = texture_lookup("Small2");
+    hud_textures.bignum = texture_lookup("bignum");
+    hud_textures.nums = texture_lookup("nums");
+    hud_textures.speed_unit = texture_lookup(race_options.metric_speed != 0u ? "Kph" : "Mph");
+    hud_textures.gear = texture_lookup("GEAR");
+    hud_textures.dial = texture_lookup("newdial");
+    hud_textures.pad = texture_lookup("pad");
+    car_tex = texture_lookup("CAR");
+    mode = race_config.split_vertical;
+    state = race_config.last_local_player;
     first = state * (mode * 2u + 1u);
     last = state * (mode * 2u + 2u);
-    w_u32(0x800C39CCu, source);
-    destination = 0x800C4010u;
-    source = 0x800BEC78u + first * 10u;
+    hud_textures.car = car_tex;
+    if (first >= 5u || last >= 5u || (last >= first && last - first >= 2u))
+        abort();
+    destination = hud_popups.path;
+    source = hud_popup_routes + first;
     if ((int32_t)last >= (int32_t)first)
     {
         do
         {
             uint32 rise, run;
-            w_u16(destination, r_u16(source));
-            w_u16(destination + 2u, r_u16(source + 2u));
-            w_u16(destination + 4u, r_u16(source + 4u));
-            w_u16(destination + 6u, r_u16(source + 6u));
-            w_u16(destination + 12u, r_u16(source + 8u));
-            rise = hud_coordinate(destination, 6u) - hud_coordinate(destination, 2u);
-            run = hud_coordinate(destination, 4u) - hud_coordinate(destination, 0u);
-            w_u32(destination + 8u, hud_divide(rise << 12, run));
+            destination->start.x = source->start.x;
+            destination->start.y = source->start.y;
+            destination->end.x = source->end.x;
+            destination->end.y = source->end.y;
+            destination->step = source->step;
+            rise = (uint32)(sint32)destination->end.y - (uint32)(sint32)destination->start.y;
+            run = (uint32)(sint32)destination->end.x - (uint32)(sint32)destination->start.x;
+            destination->slope = hud_divide(rise << 12, run);
             ++first;
-            source += 10u;
-            destination += 16u;
+            ++source;
+            ++destination;
         } while ((int32_t)last >= (int32_t)first);
     }
 }
 
 /* Rectangle texture spans retain the original low-halfword narrowing */
-static void hud_quad(uint32 packet, uint32 texture, uint32 x, uint32 y, uint32 width, uint32 height, uint32 left, uint32 right, uint32 bottom, uint32 flags)
+static void hud_quad(POLY_FT4 *packet, const TEXTURE_RECORD *texture, uint32 x, uint32 y, uint32 width, uint32 height, uint32 left, uint32 right, uint32 bottom, uint32 flags)
 {
     hud_header(packet);
     hud_uv(packet, texture, left, right, 0u, bottom);
     hud_xy(packet, x, y, width, height);
     hud_texture(packet, texture);
-    w_u8(packet + 7u, (uint8)((r_u8(packet + 7u) & 0xFCu) | flags));
+    packet->rgbc.code = (uint8)((packet->rgbc.code & 0xFCu) | flags);
 }
 
 /* Full original GAME 9FB80 two-buffer HUD packet construction */
-uint32 game_8009FB80(void)
+uint32 hud_init(void)
 {
-    uint32 buffer, i, j, packet, texture, layout, x, y, string, count, color, mode;
+    FUNCTION_MARKER(0x8009FB80u, "GAME.BIN");
+    uint32 buffer, i, j;
+    POLY_FT4 *packet;
+    const TEXTURE_RECORD *texture;
+    const HUD_LAYOUT *layout;
+    uint32 x, y, count, color, mode;
+    const uint8 *string;
     hud_initial_state();
+    if (sizeof(POLY_FT4) != 40u || sizeof(POLY_F4) != 24u || sizeof(POLY_F3) != 20u || !gpu_register_packet_range(hud_start.go, sizeof(hud_start.go)) ||
+        !gpu_register_packet_range(hud_start.light, sizeof(hud_start.light)) ||
+        !gpu_register_packet_range(&hud_popups.packet, sizeof(hud_popups.packet)) ||
+        !gpu_register_packet_range(&hud_timer, sizeof(hud_timer)) ||
+        !gpu_register_packet_range(hud_backdrop, sizeof(hud_backdrop)) ||
+        !gpu_register_packet_range(&hud_stats_packets, sizeof(hud_stats_packets)) ||
+        !gpu_register_packet_range(&hud_panel_packets, sizeof(hud_panel_packets)) ||
+        !gpu_register_packet_range(&hud_speed_packets, sizeof(hud_speed_packets)))
+        abort();
     for (buffer = 0u; buffer < 2u; ++buffer)
     {
-        uint32 shift = buffer * 40u;
-        layout = r_u32(0x800C4030u) + buffer * 4u;
+        layout = hud_layout;
         for (i = 0u; i < 2u; ++i)
         {
-            packet = 0x800C0B70u + buffer * 20u + i * 40u;
-            w_u8(packet + 7u, 0x20u);
-            w_u8(packet + 3u, 4u);
-            hud_rgb(packet, 255u, 255u, 0u);
-            w_u8(packet + 7u, (uint8)(r_u8(packet + 7u) & 0xFDu));
-            packet = 0x800C0BC0u + buffer * 20u + i * 40u;
-            w_u8(packet + 7u, 0x20u);
-            w_u8(packet + 3u, 4u);
-            hud_rgb(packet, 1u, 1u, 1u);
-            w_u8(packet + 7u, (uint8)(r_u8(packet + 7u) & 0xFDu));
+            POLY_F3 *needle = hud_speed_packets.needle + buffer + i * 2u;
+            needle->rgbc.code = 0x20u;
+            setlen(needle, 4u);
+            hud_rgb(needle, 255u, 255u, 0u);
+            needle->rgbc.code = (uint8)(needle->rgbc.code & 0xFDu);
+            needle = hud_speed_packets.shadow + buffer + i * 2u;
+            needle->rgbc.code = 0x20u;
+            setlen(needle, 4u);
+            hud_rgb(needle, 1u, 1u, 1u);
+            needle->rgbc.code = (uint8)(needle->rgbc.code & 0xFDu);
         }
-        texture = r_u32(0x800C0F3Cu);
-        x = hud_coordinate(layout, 16u);
-        y = hud_coordinate(layout, 18u);
+        texture = hud_textures.numbers;
+        x = (uint32)(sint32)layout->speed[buffer].x;
+        y = (uint32)(sint32)layout->speed[buffer].y;
         for (i = 0u; i < 3u; ++i)
-            hud_quad(0x800C0DFCu + shift + i * 80u, texture, x + (2u - i) * 9u, y, 8u, r_u8(texture + 23u), 0u, 18u, r_u8(texture + 23u) + 255u, 3u);
-        texture = r_u32(0x800C0CB8u);
-        hud_quad(0x800C0DACu + shift, texture, hud_coordinate(layout, 24u), hud_coordinate(layout, 26u), r_u8(texture + 22u) + 65535u, r_u8(texture + 23u) + 65535u, 0u, r_u8(texture + 22u) + 255u, r_u8(texture + 23u) + 255u, 3u);
-        texture = r_u32(0x800C0C64u);
-        hud_quad(0x800C0C68u + shift, texture, hud_coordinate(layout, 32u), hud_coordinate(layout, 34u), 12u, r_u8(texture + 23u), 0u, 12u, r_u8(texture + 23u), 1u);
-        texture = r_u32(0x800C0C10u);
-        hud_quad(0x800C0C14u + shift, texture, hud_coordinate(layout, 0u), hud_coordinate(layout, 2u), r_u8(texture + 22u), r_u8(texture + 23u), 0u, r_u8(texture + 22u), r_u8(texture + 23u), 3u);
-        texture = r_u32(0x800C0B6Cu);
-        hud_quad(0x800C0B1Cu + shift, texture, hud_coordinate(layout, 8u), hud_coordinate(layout, 10u), r_u8(texture + 22u), r_u8(texture + 23u), 0u, r_u8(texture + 22u), r_u8(texture + 23u), 3u);
-        texture = r_u32(0x800C0F3Cu);
-        x = hud_coordinate(layout, 80u);
-        y = hud_coordinate(layout, 82u);
+            hud_quad(hud_speed_packets.digit + buffer + i * 2u, texture, x + (2u - i) * 9u, y, 8u, texture->h, 0u, 18u, texture->h + 255u, 3u);
+        texture = hud_textures.speed_unit;
+        hud_quad(hud_speed_packets.unit + buffer, texture, (uint32)(sint32)layout->speed_unit[buffer].x, (uint32)(sint32)layout->speed_unit[buffer].y, texture->w + 65535u, texture->h + 65535u, 0u, texture->w + 255u, texture->h + 255u, 3u);
+        texture = hud_textures.gear;
+        hud_quad(hud_speed_packets.gear + buffer, texture, (uint32)(sint32)layout->gear[buffer].x, (uint32)(sint32)layout->gear[buffer].y, 12u, texture->h, 0u, 12u, texture->h, 1u);
+        texture = hud_textures.dial;
+        hud_quad(hud_speed_packets.dial + buffer, texture, (uint32)(sint32)layout->dial[buffer].x, (uint32)(sint32)layout->dial[buffer].y, texture->w, texture->h, 0u, texture->w, texture->h, 3u);
+        texture = hud_textures.pad;
+        hud_quad(hud_speed_packets.pad + buffer, texture, (uint32)(sint32)layout->pad[buffer].x, (uint32)(sint32)layout->pad[buffer].y, texture->w, texture->h, 0u, texture->w, texture->h, 3u);
+        texture = hud_textures.numbers;
+        x = (uint32)(sint32)layout->vehicle_count[buffer].x;
+        y = (uint32)(sint32)layout->vehicle_count[buffer].y;
         for (i = 0u; i < 2u; ++i)
-            hud_quad(0x800C25CCu + shift + i * 80u, texture, x - i * 8u, y, 8u, 8u, 0u, 18u, r_u8(texture + 23u) + 255u, 1u);
-        texture = r_u32(0x800C0F3Cu);
-        x = hud_coordinate(layout, 120u);
-        y = hud_coordinate(layout, 122u);
-        mode = r_u32(0x80064BD4u) * 8u;
-        packet = 0x800C28ECu + shift;
-        hud_quad(packet, texture, x, y, 8u, 8u, mode, mode + 7u, r_u8(texture + 23u) + 255u, 0u);
+            hud_quad(hud_panel_packets.vehicle_count + buffer + i * 2u, texture, x - i * 8u, y, 8u, 8u, 0u, 18u, texture->h + 255u, 1u);
+        texture = hud_textures.numbers;
+        x = (uint32)(sint32)layout->lap_limit[buffer].x;
+        y = (uint32)(sint32)layout->lap_limit[buffer].y;
+        mode = race_config.lap_count * 8u;
+        packet = hud_panel_packets.lap_limit + buffer;
+        hud_quad(packet, texture, x, y, 8u, 8u, mode, mode + 7u, texture->h + 255u, 0u);
         hud_rgb(packet, 128u, 128u, 128u);
-        x = hud_coordinate(layout, 56u);
-        y = hud_coordinate(layout, 58u);
+        x = (uint32)(sint32)layout->time[buffer].x;
+        y = (uint32)(sint32)layout->time[buffer].y;
         for (i = 0u; i < 8u; ++i)
-            hud_quad(0x800C266Cu + shift + i * 80u, texture, x + i * 8u, y, 8u, 8u, 0u, 18u, r_u8(texture + 23u) + 255u, 1u);
-        x = hud_coordinate(layout, 168u);
-        y = hud_coordinate(layout, 170u);
+        {
+            POLY_FT4 *timer = hud_timer.digit + buffer + i * 2u;
+            uint32 dx = x + i * 8u, bottom = texture->h + 255u;
+            setPolyFT4(timer);
+            setUV4(timer, texture->u, texture->v, texture->u + 18u, texture->v,
+                texture->u, texture->v + bottom, texture->u + 18u, texture->v + bottom);
+            setXY4(timer, dx, y, dx + 8u, y, dx, y + 8u, dx + 8u, y + 8u);
+            timer->p[1].attr = texture->tpage;
+            timer->p[0].attr = texture->clut;
+            timer->rgbc.code = (uint8)((timer->rgbc.code & 0xFCu) | 1u);
+        }
+        x = (uint32)(sint32)layout->points[buffer].x;
+        y = (uint32)(sint32)layout->points[buffer].y;
         for (i = 0u; i < 6u; ++i)
-            hud_quad(0x800C23ECu + shift + i * 80u, texture, x - i * 8u, y, 8u, 8u, 0u, 18u, r_u8(texture + 23u) + 255u, 1u);
-        x = hud_coordinate(layout, 96u);
-        y = hud_coordinate(layout, 98u);
+            hud_quad(hud_panel_packets.points + buffer + i * 2u, texture, x - i * 8u, y, 8u, 8u, 0u, 18u, texture->h + 255u, 1u);
+        x = (uint32)(sint32)layout->rank[buffer].x;
+        y = (uint32)(sint32)layout->rank[buffer].y;
         for (i = 0u; i < 2u; ++i)
         {
-            texture = sub_80039ADC(0x8008B9E8u);
-            w_u32(0x800C0F44u, texture);
-            hud_quad(0x800C298Cu + shift + i * 80u, texture, x - i * 11u, y, 13u, 16u, 0u, 11u, r_u8(texture + 23u) + 255u, 1u);
+            texture = texture_lookup("bignum");
+            hud_textures.bignum = texture;
+            hud_quad(hud_panel_packets.rank + buffer + i * 2u, texture, x - i * 11u, y, 13u, 16u, 0u, 11u, texture->h + 255u, 1u);
         }
-        texture = r_u32(0x800C0F48u);
-        color = r_u16(texture + 10u);
-        w_u16(0x80064C80u, (uint16)((color & 63u) << 4));
-        w_u16(0x80064C82u, (uint16)((int32_t)(color << 16) >> 22));
-        StoreImage((PSX_RECT *)psx_addr(0x80064C80u, 8u), (uint32 *)psx_addr(0x800C4038u, 32u));
+        texture = hud_textures.nums;
+        color = texture->clut;
+        hud_palette.rect.x = (sint16)(uint16)((color & 63u) << 4);
+        hud_palette.rect.y = (sint16)(uint16)((int32_t)(color << 16) >> 22);
+        StoreImage(&hud_palette.rect, hud_palette.normal.word);
         for (i = 0u; i < 6u; ++i)
         {
-            packet = 0x800C36ACu + shift + i * 80u;
-            hud_header(packet);
-            w_u16(packet + 14u, (uint16)color);
-            w_u16(packet + 22u, r_u16(texture + 8u));
-            w_u8(packet + 7u, (uint8)((r_u8(packet + 7u) | 1u) & 0xFDu));
+            POLY_FT4 *popup = hud_popups.packet.digit + buffer + i * 2u;
+            setPolyFT4(popup);
+            popup->p[0].attr = (uint16)color;
+            popup->p[1].attr = texture->tpage;
+            popup->rgbc.code = (uint8)((popup->rgbc.code | 1u) & 0xFDu);
         }
-        packet = 0x800C4098u + shift;
-        w_u8(packet + 7u, 0x2Du);
-        w_u8(packet + 3u, 9u);
-        hud_rgb(packet, 192u, 192u, 192u);
+        {
+            POLY_FT4 *popup = hud_popups.packet.icon + buffer;
+            popup->rgbc.code = 0x2Du;
+            setlen(popup, 9u);
+            setRGB0(popup, 192u, 192u, 192u);
+        }
         for (i = 0u; i < 20u; ++i)
         {
-            packet = 0x800C1DACu + buffer * 800u + i * 40u;
-            hud_header(packet);
-            texture = r_u32(0x800C0F40u);
-            w_u16(packet + 22u, r_u16(texture + 8u));
-            w_u16(packet + 14u, r_u16(texture + 10u));
-            w_u8(packet + 7u, (uint8)((r_u8(packet + 7u) | 1u) & 0xFDu));
-            hud_rgb(packet, 128u, 128u, 128u);
+            POLY_FT4 *popup = hud_popups.packet.glyph + buffer * 20u + i;
+            setPolyFT4(popup);
+            texture = hud_textures.small2;
+            popup->p[1].attr = texture->tpage;
+            popup->p[0].attr = texture->clut;
+            popup->rgbc.code = (uint8)((popup->rgbc.code | 1u) & 0xFDu);
+            setRGB0(popup, 128u, 128u, 128u);
         }
-        texture = r_u32(0x800C0F44u);
-        packet = 0x800C293Cu + shift;
-        hud_quad(packet, texture, hud_coordinate(layout, 136u), hud_coordinate(layout, 138u), 13u, 16u, 12u, 23u, r_u8(texture + 23u) + 255u, 0u);
+        texture = hud_textures.bignum;
+        packet = hud_panel_packets.lap + buffer;
+        hud_quad(packet, texture, (uint32)(sint32)layout->lap[buffer].x, (uint32)(sint32)layout->lap[buffer].y, 13u, 16u, 12u, 23u, texture->h + 255u, 0u);
         hud_rgb(packet, 128u, 128u, 128u);
-        texture = r_u32(0x800C0F40u);
+        texture = hud_textures.small2;
         for (j = 0u; j < 8u; ++j)
             for (i = 0u; i < 5u; ++i)
             {
-                packet = 0x800C2A2Cu + buffer * 200u + j * 400u + i * 40u;
-                hud_header(packet);
-                hud_texture(packet, texture);
-                w_u8(packet + 7u, (uint8)((r_u8(packet + 7u) | 1u) & 0xFDu));
+                POLY_FT4 *stats = hud_stats_packets.lap_times + buffer * 5u + j * 10u + i;
+                setPolyFT4(stats);
+                stats->p[1].attr = texture->tpage;
+                stats->p[0].attr = texture->clut;
+                stats->rgbc.code = (uint8)((stats->rgbc.code | 1u) & 0xFDu);
             }
         for (i = 0u; i < 4u; ++i)
         {
-            packet = 0x800C388Cu + shift + i * 80u;
-            hud_header(packet);
-            hud_texture(packet, texture);
-            w_u8(packet + 7u, (uint8)((r_u8(packet + 7u) | 1u) & 0xFDu));
+            POLY_FT4 *stats = hud_stats_packets.health_text + buffer + i * 2u;
+            setPolyFT4(stats);
+            stats->p[1].attr = texture->tpage;
+            stats->p[0].attr = texture->clut;
+            stats->rgbc.code = (uint8)((stats->rgbc.code | 1u) & 0xFDu);
         }
-        x = hud_coordinate(layout, 208u);
-        y = hud_coordinate(layout, 210u);
-        string = r_u32(0x800BECB0u + r_u32(0x80064B8Cu) * 4u);
-        count = (uint32)strlen((const char *)psx_addr(string, 1u));
+        x = (uint32)(sint32)layout->message[buffer].x;
+        y = (uint32)(sint32)layout->message[buffer].y;
+        if (game_settings.language >= 5u)
+            abort();
+        string = (const uint8 *)hud_labels[game_settings.language].message;
+        count = (uint32)strlen((const char *)string);
+        if (count > 14u)
+            abort();
         if ((int32_t)count > 0)
             for (i = 0u; i < count; ++i)
-                hud_glyph(0x800C0F4Cu + shift + i * 80u, texture, r_u8(string + i), &x, y, 0u, 1u);
-        x = hud_coordinate(layout, 48u);
-        y = hud_coordinate(layout, 50u);
-        string = r_u32(0x800BEDECu + r_u32(0x80064B8Cu) * 4u);
+                hud_glyph(hud_panel_packets.message + buffer + i * 2u, texture, string[i], &x, y, 0u, 1u);
+        x = (uint32)(sint32)layout->time_label[buffer].x;
+        y = (uint32)(sint32)layout->time_label[buffer].y;
+        string = hud_labels[game_settings.language].time;
         for (i = 0u; i < 4u; ++i)
-            hud_glyph(0x800C13ACu + shift + i * 80u, texture, r_u8(string + i), &x, y, 1u, 0u);
-        x = hud_coordinate(layout, 88u);
-        y = hud_coordinate(layout, 90u);
-        hud_glyph(0x800C1D0Cu + shift, texture, 47u, &x, y, 1u, 0u);
-        x = hud_coordinate(layout, 128u);
-        y = hud_coordinate(layout, 130u);
-        hud_glyph(0x800C1D5Cu + shift, texture, 47u, &x, y, 0u, 0u);
-        hud_rgb(0x800C1D5Cu + shift, 128u, 128u, 128u);
-        x = hud_coordinate(layout, 160u);
-        y = hud_coordinate(layout, 162u);
-        string = r_u32(0x800BEE14u + r_u32(0x80064B8Cu) * 4u);
+        {
+            POLY_FT4 *timer = hud_timer.label + buffer + i * 2u;
+            uint32 character = string[i], u, v, width;
+            setPolyFT4(timer);
+            hud_glyph_metrics(&u, &v, character, &width, 1u);
+            setUV4(timer, texture->u + u, texture->v + v,
+                texture->u + u + width, texture->v + v,
+                texture->u + u, texture->v + v + 8u,
+                texture->u + u + width, texture->v + v + 8u);
+            x += width;
+            setXY4(timer, x, y, x + width, y, x, y + 8u, x + width, y + 8u);
+            timer->p[1].attr = texture->tpage;
+            timer->p[0].attr = texture->clut;
+            timer->rgbc.code = (uint8)((timer->rgbc.code & 0xFCu) | 1u);
+        }
+        x = (uint32)(sint32)layout->count_separator[buffer].x;
+        y = (uint32)(sint32)layout->count_separator[buffer].y;
+        hud_glyph(hud_panel_packets.count_separator + buffer, texture, 47u, &x, y, 1u, 0u);
+        x = (uint32)(sint32)layout->lap_separator[buffer].x;
+        y = (uint32)(sint32)layout->lap_separator[buffer].y;
+        hud_glyph(hud_panel_packets.lap_separator + buffer, texture, 47u, &x, y, 0u, 0u);
+        hud_rgb(hud_panel_packets.lap_separator + buffer, 128u, 128u, 128u);
+        x = (uint32)(sint32)layout->points_label[buffer].x;
+        y = (uint32)(sint32)layout->points_label[buffer].y;
+        string = hud_labels[game_settings.language].points;
         for (i = 0u; i < 6u; ++i)
-            hud_glyph(0x800C14ECu + shift + i * 80u, texture, r_u8(string + i), &x, y, 1u, 0u);
-        x = hud_coordinate(layout, 72u);
-        y = hud_coordinate(layout, 74u);
-        mode = r_u32(0x80059738u);
-        string = r_u32(((mode - 3u) < 2u ? 0x800BEE00u : 0x800BEDD8u) + r_u32(0x80064B8Cu) * 4u);
+            hud_glyph(hud_panel_packets.points_label + buffer + i * 2u, texture, string[i], &x, y, 1u, 0u);
+        x = (uint32)(sint32)layout->position_label[buffer].x;
+        y = (uint32)(sint32)layout->position_label[buffer].y;
+        mode = game_selection.mode;
+        string = (mode - 3u) < 2u ? hud_labels[game_settings.language].cars : hud_labels[game_settings.language].position;
         for (i = 0u; i < 8u; ++i)
-            hud_glyph(0x800C16CCu + shift + i * 80u, texture, r_u8(string + i), &x, y, 1u, 0u);
-        x = hud_coordinate(layout, 112u);
-        y = hud_coordinate(layout, 114u);
-        string = r_u32(0x800BEE28u + r_u32(0x80064B8Cu) * 4u);
+            hud_glyph(hud_panel_packets.position_label + buffer + i * 2u, texture, string[i], &x, y, 1u, 0u);
+        x = (uint32)(sint32)layout->lap_label[buffer].x;
+        y = (uint32)(sint32)layout->lap_label[buffer].y;
+        string = hud_labels[game_settings.language].lap;
         for (i = 0u; i < 3u; ++i)
-            hud_glyph(0x800C194Cu + shift + i * 80u, texture, r_u8(string + i), &x, y, 1u, 0u);
-        x = hud_coordinate(layout, 152u);
-        y = hud_coordinate(layout, 154u);
-        string = r_u32(0x800BEE3Cu + r_u32(0x80064B8Cu) * 4u);
+            hud_glyph(hud_panel_packets.lap_label + buffer + i * 2u, texture, string[i], &x, y, 1u, 0u);
+        x = (uint32)(sint32)layout->final_lap_label[buffer].x;
+        y = (uint32)(sint32)layout->final_lap_label[buffer].y;
+        string = hud_labels[game_settings.language].final_lap;
         for (i = 0u; i < 9u; ++i)
         {
-            packet = 0x800C1A3Cu + shift + i * 80u;
-            hud_glyph(packet, texture, r_u8(string + i), &x, y, 0u, 0u);
+            packet = hud_panel_packets.final_lap_label + buffer + i * 2u;
+            hud_glyph(packet, texture, string[i], &x, y, 0u, 0u);
             hud_rgb(packet, 128u, 128u, 128u);
         }
         for (i = 0u; i < 4u; ++i)
         {
-            static const uint32 offsets[4] = {144u, 64u, 176u, 104u};
+            const HUD_POINT *background[4] = {layout->lap_bg, layout->time_bg, layout->points_bg, layout->rank_bg};
             static const uint32 widths[4] = {36u, 70u, 70u, 50u};
             static const uint32 heights[4] = {16u, 11u, 11u, 16u};
-            packet = 0x800C3AC0u + buffer * 24u + i * 48u;
-            w_u8(packet + 7u, 0x28u);
-            w_u8(packet + 3u, 5u);
-            hud_rgb(packet, 10u, 10u, 10u);
-            w_u8(packet + 7u, (uint8)(r_u8(packet + 7u) | 2u));
-            x = hud_coordinate(layout, offsets[i]);
-            y = hud_coordinate(layout, offsets[i] + 2u);
-            w_u16(packet + 8u, (uint16)x);
-            w_u16(packet + 10u, (uint16)y);
-            w_u16(packet + 12u, (uint16)(x + widths[i]));
-            w_u16(packet + 14u, (uint16)y);
-            w_u16(packet + 16u, (uint16)x);
-            w_u16(packet + 18u, (uint16)(y + heights[i]));
-            w_u16(packet + 20u, (uint16)(x + widths[i]));
-            w_u16(packet + 22u, (uint16)(y + heights[i]));
+            POLY_F4 *background_packet = hud_backdrop + buffer + i * 2u;
+            background_packet->rgbc.code = 0x28u;
+            setlen(background_packet, 5u);
+            setRGB0(background_packet, 10u, 10u, 10u);
+            setSemiTrans(background_packet, 1);
+            x = (uint32)(sint32)background[i][buffer].x;
+            y = (uint32)(sint32)background[i][buffer].y;
+            setXY4(background_packet, x, y, x + widths[i], y,
+                x, y + heights[i], x + widths[i], y + heights[i]);
         }
-        texture = r_u32(0x800C39CCu);
+        texture = hud_textures.car;
         for (i = 0u; i < 3u; ++i)
         {
-            packet = 0x800C39D0u + shift + i * 80u;
-            hud_header(packet);
-            hud_uv(packet, texture, 0u, r_u8(texture + 22u) + 255u, 0u, r_u8(texture + 23u) + 255u);
-            hud_rgb(packet, 128u, i == 0u ? 128u : 0u, i == 0u ? 128u : 0u);
-            hud_texture(packet, texture);
-            w_u8(packet + 7u, (uint8)((r_u8(packet + 7u) & 0xFEu) | 2u));
+            POLY_FT4 *stats = hud_stats_packets.health + buffer + i * 2u;
+            uint32 right, lower;
+            setPolyFT4(stats);
+            right = texture->w + 255u;
+            lower = texture->h + 255u;
+            setUV4(stats, texture->u, texture->v, texture->u + right, texture->v,
+                texture->u, texture->v + lower, texture->u + right, texture->v + lower);
+            setRGB0(stats, 128u, i == 0u ? 128u : 0u, i == 0u ? 128u : 0u);
+            stats->p[1].attr = texture->tpage;
+            stats->p[0].attr = texture->clut;
+            stats->rgbc.code = (uint8)((stats->rgbc.code & 0xFEu) | 2u);
         }
     }
-    texture = sub_80039ADC(0x8008BA18u);
-    w_u32(0x800C3B80u, texture);
+    texture = texture_lookup("Go");
+    hud_textures.go = texture;
     for (i = 0u; i < 4u; ++i)
     {
-        packet = 0x800C3B88u + i * 40u;
-        hud_header(packet);
-        hud_uv(packet, texture, 0u, r_u8(texture + 22u) + 255u, 0u, r_u8(texture + 23u) + 255u);
-        hud_texture(packet, texture);
-        w_u8(packet + 7u, (uint8)((r_u8(packet + 7u) | 1u) & 0xFDu));
+        POLY_FT4 *start_packet = hud_start.go + i;
+        setPolyFT4(start_packet);
+        setUV4(start_packet, texture->u, texture->v,
+            (uint8)(texture->u + texture->w + 255u), texture->v,
+            texture->u, (uint8)(texture->v + texture->h + 255u),
+            (uint8)(texture->u + texture->w + 255u), (uint8)(texture->v + texture->h + 255u));
+        start_packet->p[1].attr = texture->tpage;
+        start_packet->p[0].attr = texture->clut;
+        start_packet->rgbc.code = (uint8)((start_packet->rgbc.code | 1u) & 0xFDu);
     }
-    texture = sub_80039ADC(0x8008BA1Cu);
-    w_u32(0x800C3B84u, texture);
+    texture = texture_lookup("Lighton");
+    hud_textures.lighton = texture;
     for (i = 0u; i < 24u; ++i)
     {
-        packet = 0x800C3C28u + i * 40u;
-        hud_header(packet);
-        hud_uv(packet, texture, 0u, r_u8(texture + 22u), 0u, r_u8(texture + 23u));
-        hud_texture(packet, texture);
-        w_u8(packet + 7u, (uint8)((r_u8(packet + 7u) & 0xFEu) | 2u));
+        POLY_FT4 *start_packet = hud_start.light + i;
+        setPolyFT4(start_packet);
+        setUV4(start_packet, texture->u, texture->v,
+            (uint8)(texture->u + texture->w), texture->v,
+            texture->u, (uint8)(texture->v + texture->h),
+            (uint8)(texture->u + texture->w), (uint8)(texture->v + texture->h));
+        start_packet->p[1].attr = texture->tpage;
+        start_packet->p[0].attr = texture->clut;
+        start_packet->rgbc.code = (uint8)((start_packet->rgbc.code & 0xFEu) | 2u);
     }
     for (i = 0u; i < 3u; ++i)
         for (j = 0u; j < 4u; ++j)
-            hud_rgb(0x800C3C28u + i * 40u + j * 240u, 240u, 50u, 50u);
+            setRGB0(hud_start.light + i + j * 6u, 240u, 50u, 50u);
     for (i = 3u; i < 6u; ++i)
         for (j = 0u; j < 4u; ++j)
-            hud_rgb(0x800C3C28u + i * 40u + j * 240u, 20u, 130u, 20u);
+            setRGB0(hud_start.light + i + j * 6u, 20u, 130u, 20u);
     for (i = 0u; i < 16u; ++i)
-        w_u16(0x800C4058u + i * 2u, (uint16)(r_u16(0x800C4038u + i * 2u) & 0x83FFu));
+        hud_palette.filtered.color[i] = (uint16)(hud_palette.normal.color[i] & 0x83FFu);
     for (i = 0u; i < 5u; ++i)
-        w_u16(0x800BEED0u + i * 2u, (uint16)((i + 1u) * 25u));
+        hud_start.phase_ticks[i] = (uint16)((i + 1u) * 25u);
     return 0u;
 }

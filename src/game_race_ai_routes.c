@@ -1,6 +1,6 @@
 #include "draft_signatures.h"
 #include <limits.h>
-extern uint32 game_800B752C(uint32);
+extern uint32 ai_route_boundary(AI_DRIVER *cache);
 extern uint32 game_800B5EA4(uint32, uint32, uint32);
 
 static sint32 route_add(sint32 a, sint32 b)
@@ -41,11 +41,6 @@ static uint32 route_object(uint32 car)
     return 0x80066D14u + car * 952u;
 }
 
-static uint32 route_ai(uint32 car)
-{
-    return 0x800C7698u + car * 104u;
-}
-
 static sint32 route_distance(sint32 difference, sint32 period)
 {
     sint32 offset = route_half_value(route_add(route_add(period, period), period));
@@ -53,81 +48,82 @@ static sint32 route_distance(sint32 difference, sint32 period)
 }
 
 /* Full B4F18 scans nearby route records and chooses a passing side */
-void game_800B4F18(uint32 ai)
+void ai_find_obstacle(AI_DRIVER *ai)
 {
-    uint32 start = r_u8(ai + 86u), cursor = start, owner = route_object(r_u8(ai + 97u));
-    uint32 other_ai, other_object, other_car, track, model, classification;
+    FUNCTION_MARKER(0x800B4F18u, "GAME.BIN");
+    uint32 start = ai->order, cursor = start, owner = route_object(ai->car);
+    AI_DRIVER *other_ai;
+    uint32 other_object, other_car, model, classification;
     sint32 period, difference, ratio, own_speed, other_speed, offset, left, right, center, first, second;
-    w_u8(ai + 99u, 255u);
+    ai->obstacle = 255u;
     for (;;)
     {
         cursor += 1u;
-        if (cursor == r_u32(0x80065254u))
+        if (cursor == race_config.vehicle_count)
             cursor = 0u;
         if (cursor == start)
             return;
-        other_car = (uint32)r_s16(0x800C7D18u + cursor * 4u);
-        other_ai = route_ai(other_car);
-        if (r_u8(ai + 96u) != r_u8(other_ai + 96u))
+        other_car = (uint32)ai_section_order[cursor].car;
+        other_ai = &ai_drivers[other_car];
+        if (ai->right != other_ai->right)
             continue;
         /* Original sample index uses cursor rather than mapped car */
         other_object = route_object(cursor);
-        period = r_s32(0x800653A4u);
-        difference = route_sub(r_s16(other_object + 90u), r_s16(owner + 90u));
+        period = (sint32)track_world.lap_period;
+        difference = route_sub((sint16)vehicle_track[(((other_object) - 0x80066D14u) / 952u)].next_section, (sint16)vehicle_track[(((owner) - 0x80066D14u) / 952u)].next_section);
         if ((uint32)route_distance(difference, period) >= 20u)
             return;
-        own_speed = r_s16(ai + 54u);
-        other_speed = r_s16(other_ai + 54u);
+        own_speed = ai->forward_speed;
+        other_speed = other_ai->forward_speed;
         if (own_speed == other_speed)
             ratio = 192000;
         else
         {
-            difference = route_sub(r_s16(route_object(r_u8(other_ai + 97u)) + 88u), r_s16(route_object(r_u8(ai + 97u)) + 88u));
+            difference = route_sub((sint16)vehicle_track[(((route_object(other_ai->car)) - 0x80066D14u) / 952u)].section, (sint16)vehicle_track[(((route_object(ai->car)) - 0x80066D14u) / 952u)].section);
             ratio = route_div((sint32)((uint32)difference * 1500u), route_sub(own_speed, other_speed));
         }
         if ((uint32)ratio >= 301u)
             continue;
-        if (r_u32(ai) != r_u32(other_ai))
+        if (ai->route != other_ai->route)
         {
-            track = r_u32(other_ai);
-            if (track == r_u32(0x800C7694u))
+            if (other_ai->route == &ai_right_route)
             {
-                w_u32(ai, track);
-                w_u16(ai + 26u, r_u16(ai + 38u));
+                ai->route = other_ai->route;
+                ai->offset = ai->right_offset;
             }
             else
             {
-                w_u16(ai + 26u, r_u16(ai + 36u));
-                w_u32(ai, r_u32(0x800C7690u));
+                ai->offset = ai->left_offset;
+                ai->route = &ai_left_route;
             }
         }
-        if (r_u32(ai) == r_u32(0x800C7694u))
+        if (ai->route == &ai_right_route)
         {
-            w_u16(ai + 50u, r_u16(ai + 44u));
-            w_u16(ai + 48u, r_u16(ai + 46u));
+            ai->route_min = ai->right_min;
+            ai->route_max = ai->right_max;
         }
         else
         {
-            w_u16(ai + 50u, r_u16(ai + 40u));
-            w_u16(ai + 48u, r_u16(ai + 42u));
+            ai->route_min = ai->left_min;
+            ai->route_max = ai->left_max;
         }
-        classification = game_800B752C(ai);
+        classification = ai_route_boundary(ai);
         if (classification == 1u || classification == 2u)
         {
-            track = r_u32(other_ai) + (uint32)r_s16(other_object + 90u) * 3u;
-            offset = (sint32)game_800B5EA4((uint32)r_s16(other_object + 88u), classification == 1u ? 256u : 0u, r_u8(track));
+            uint32 section = (uint32)(sint16)vehicle_track[cursor].next_section;
+            offset = (sint32)game_800B5EA4((uint32)(sint16)vehicle_track[(((other_object) - 0x80066D14u) / 952u)].section, classification == 1u ? 256u : 0u, ai_route_point(other_ai->route, section)->lateral);
             model = r_u32(owner);
             offset = route_sub(route_add(offset, r_s16(model + (classification == 1u ? 0u : 8u))), 128);
         }
         else
-            offset = r_s16(ai + 26u);
+            offset = ai->offset;
         model = r_u32(owner);
         left = route_add(r_s16(model), route_sub(offset, 128));
-        first = r_s16(other_ai + 48u);
+        first = other_ai->route_max;
         if (first < left)
             continue;
         right = route_add(r_s16(model + 8u), route_add(offset, 128));
-        second = r_s16(other_ai + 50u);
+        second = other_ai->route_min;
         if (right < second)
             continue;
         center = route_half_value(route_add(first, second));
@@ -137,54 +133,58 @@ void game_800B4F18(uint32 ai)
         second = route_sub(right, center);
         if (second < 0)
             second = route_sub(center, right);
-        w_u8(ai + 99u, (uint8)other_car);
-        w_u8(ai + 100u, (uint8)(first >= second));
+        ai->obstacle = (uint8)other_car;
+        ai->passing_side = (uint8)(first >= second);
         return;
     }
 }
 
 /* Full B5418 eases route offset toward zero */
-void game_800B5418(uint32 car)
+void ai_center_offset(uint32 car)
 {
-    uint32 ai = route_ai(car);
-    sint32 value = r_s16(ai + 26u);
+    FUNCTION_MARKER(0x800B5418u, "GAME.BIN");
+    AI_DRIVER *ai = &ai_drivers[car];
+    sint32 value = ai->offset;
     if (value < 0)
     {
         value = route_add(value, 20);
-        w_u16(ai + 26u, (uint16)value);
+        ai->offset = (sint16)value;
         if ((sint16)value <= 0)
             return;
-        w_u16(ai + 26u, 0u);
-        value = r_s16(ai + 26u);
+        ai->offset = 0u;
+        value = ai->offset;
     }
     if (value > 0)
     {
         value = route_sub(value, 20);
-        w_u16(ai + 26u, (uint16)value);
+        ai->offset = (sint16)value;
         if ((sint16)value < 0)
-            w_u16(ai + 26u, 0u);
+            ai->offset = 0u;
     }
 }
 
 /* Full B54B8 adjusts offset relative to the selected nearby car */
-void game_800B54B8(uint32 car)
+void ai_adjust_passing_offset(uint32 car)
 {
-    uint32 ai = route_ai(car), target = route_object(r_u8(ai + 99u));
-    uint32 progress = r_u8(target + 96u), side = r_u8(ai + 100u), section;
+    FUNCTION_MARKER(0x800B54B8u, "GAME.BIN");
+    AI_DRIVER *ai = &ai_drivers[car];
+    uint32 target = route_object(ai->obstacle);
+    uint32 progress = vehicle_track[(((target) - 0x80066D14u) / 952u)].lane, side = ai->passing_side;
+    const TRACK_SECTION *section;
     sint32 difference, period, amount, high;
     if (!progress)
         side = 0u;
     else
     {
-        section = r_u32(0x800653D4u) + (uint32)r_s16(target + 88u) * 24u;
-        if (progress == (r_u8(section + 3u) & 15u))
+        section = track_section((uint32)(sint16)vehicle_track[(((target) - 0x80066D14u) / 952u)].section);
+        if (progress == (section->lanes & 15u))
             side = 1u;
     }
-    difference = route_sub(r_s16(target + 90u), r_s16(route_object(car) + 90u));
-    period = r_s32(0x800653A4u);
+    difference = route_sub((sint16)vehicle_track[(((target) - 0x80066D14u) / 952u)].next_section, (sint16)vehicle_track[(((route_object(car)) - 0x80066D14u) / 952u)].next_section);
+    period = (sint32)track_world.lap_period;
     difference = route_distance(difference, period);
     amount = (sint32)((uint32)route_sub(20, difference) << 7);
     high = (sint32)(((int64_t)amount * 0x66666667) >> 32);
     amount = route_sub(high >> 3, amount >> 31);
-    w_u16(ai + 26u, (uint16)(side == 1u ? r_u16(ai + 26u) - (uint32)amount : r_u16(ai + 26u) + (uint32)amount));
+    ai->offset = (sint16)((side == 1u ? (uint16)ai->offset - (uint32)amount : (uint16)ai->offset + (uint32)amount));
 }

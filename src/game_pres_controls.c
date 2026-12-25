@@ -1,33 +1,36 @@
 #include "draft_signatures.h"
 
-extern void pres_800A0240(sint32 flags, uint32 object);
+
+const TEXTURE_RECORD *controls_icon_tex;
 
 static void controls_availability(void)
 {
-    uint32 first = r_u32(0x800AD6B8u), disabled = r_u32(0x80064E5Cu) != 1u;
-    w_u16(0x800AD896u + first * 68u, disabled);
-    w_u16(0x800AD896u + (first + 1u) * 68u, disabled);
+    uint32 first = menu_nav.grp[0], disabled = r_u32(0x80064E5Cu) != 1u;
+    menu_objects.node[first].disabled = disabled;
+    menu_objects.node[(first+1u)].disabled = disabled;
 }
 
 static void controls_indicators(sint32 flags)
 {
-    uint32 first = r_u32(0x800AD7A8u);
-    pres_800A0240(flags, 0x800AD8A4u + first * 68u);
-    pres_800A0240(flags, 0x800AD8E8u + r_u32(0x800AD7A8u) * 68u);
+    uint32 first = menu_nav.grp[1];
+    menu_object_apply_flags(flags, menu_objects.node + (first + 1u));
+    menu_object_apply_flags(flags, menu_objects.node + (menu_nav.grp[1] + 2u));
 }
 
-void pres_8009AE08(void)
+void controls_menu_init(void)
 {
-    uint32 texture, i;
+    FUNCTION_MARKER(0x8009AE08u, "PRES.BIN");
+    uint32 i;
+    const TEXTURE_RECORD *texture;
     w_u32(0x80064E60u, 0u);
     w_u32(0x80064E58u, 512u);
-    texture = sub_80039ADC(0x800A97ECu);
-    w_u32(0x800652F4u, texture);
+    texture = texture_lookup("cross");
+    controls_icon_tex = texture;
     for (i = 0; i < 2u; ++i)
     {
         uint32 p = 0x80074590u + i * 40u;
-        uint32 u = r_u8(texture + 24u), v = r_u8(texture + 25u);
-        uint32 width = r_u8(texture + 22u), height = r_u8(texture + 23u);
+        uint32 u = texture->u, v = texture->v;
+        uint32 width = texture->w, height = texture->h;
         w_u8(p + 3u, 9u);
         w_u8(p + 7u, 0x2eu);
         w_u8(p + 12u, u);
@@ -41,8 +44,8 @@ void pres_8009AE08(void)
         w_u8(p + 4u, 128u);
         w_u8(p + 5u, 128u);
         w_u8(p + 6u, 128u);
-        w_u16(p + 22u, r_u16(texture + 8u));
-        w_u16(p + 14u, r_u16(texture + 10u));
+        w_u16(p + 22u, texture->tpage);
+        w_u16(p + 14u, texture->clut);
     }
     w_u32(0x80064E68u, 0u);
     controls_availability();
@@ -61,8 +64,8 @@ void pres_8009B094(uint32 object)
     }
     else
         w_u32(0x80064BECu, 0u);
-    buttons = r_u16(0x80065524u);
-    if ((buttons & 0x1000u) || !(buttons & 0x4008u) || r_u32(0x800ABB48u))
+    buttons = pad_inputs[0].pressed;
+    if ((buttons & 0x1000u) || !(buttons & 0x4008u) || menu_flow.anim_phase)
         return;
     sub_8001D01C(0u);
     if (r_u32(0x80064E5Cu) == 1u)
@@ -73,5 +76,5 @@ void pres_8009B094(uint32 object)
             w_u32(0x80064E68u, 6u);
     }
     if (object == 0x800A9644u)
-        w_u32(0x800ABB30u, 2u);
+        menu_flow.next_scr = 2u;
 }

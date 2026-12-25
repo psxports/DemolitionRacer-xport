@@ -8,40 +8,52 @@
 #define R16(a) (*(uint16 *)psx_addr((a), 2u))
 #define R8(a) (*(uint8 *)psx_addr((a), 1u))
 
-uint32 sub_8001BCAC(void);
-uint32 sub_80013A9C(void);
-uint32 sub_80016C68(void);
-uint32 sub_8002F4A4(uint32 state, uint32 position);
-uint32 game_800AE420(uint32 track);
-void game_800A7B6C(uint32 player, uint32 lap, uint32 lap_limit);
+static uint32 race_update_standings(void);
 uint32 game_8009A114(uint32 object);
-void game_8008F9A8(uint32 port);
-uint32 sub_800131C8(void);
-uint32 sub_80037B18(void);
-uint32 sub_80017D38(void);
+static uint32 camera_reset_intro(void);
+uint32 vehicle_reset_visibility(void);
 uint32 sub_80019F54(void);
 void game_800BD4B8(void);
-uint32 sub_8001DEDC(uint32 player);
-uint32 sub_8001DFBC(uint32 player);
+uint32 audio_reverb_init(uint32 player);
+uint32 audio_reverb_update(uint32 player);
 uint32 sub_8001D1DC(void);
 uint32 sub_8001EE94(void);
-uint32 sub_80012E90(uint32 player);
-uint32 sub_80020AB8(uint32 font, sint32 x, sint32 y, const char *text);
+uint32 race_text_draw(uint32 font, sint32 x, sint32 y, const char *text);
 void game_800AE17C(void);
-void game_800AEB4C(void);
-void game_800B77CC(void);
-void game_8009564C(void);
-void game_8008FCA4(uint32 port);
-uint32 sub_80042754(void);
-void game_80090040(uint32 player, uint32 port);
-void game_8008F6F8(void);
-void game_800B3924(void);
+void race_update_track_drivers(void);
+void race_input_encode(uint32 port);
+uint32 scene_packets_begin(void);
+void race_input_apply(uint32 player, uint32 port);
+void flare_build(void);
 void game_800A7098(uint32 player);
-void game_800A23CC(uint32 port);
 void game_800B8704(void);
-void game_8009545C(void);
-void game_800B9518(void);
 extern sint32 draft_agent3_missing_8004388C(uint32 angle);
+LEVEL_MODELS level_models;
+
+typedef struct LEVEL_MODEL_RANGE
+{
+    sint32 start;
+    sint32 end;
+} LEVEL_MODEL_RANGE;
+
+static const MODEL_POINT crane_pos[3] = {
+    {-18083, 4230407, 71345804},
+    {-12812, 4230407, 65681734},
+    {-6499, 4230407, 56614199}};
+
+static const MODEL_POINT lift_pos[2] = {
+    {3465312, 547240, 58313757},
+    {11577144, 640756, 71010922}};
+
+static const LEVEL_MODEL_RANGE crane_visibility[3] = {
+    {264, 11},
+    {251, 0},
+    {246, 0}};
+
+static const LEVEL_MODEL_RANGE lift_visibility[2] = {
+    {0, 800},
+    {0, 800}};
+
 static void level_pipe_init(void);
 static void level_pipe_update(void);
 static void level_pipe_draw(void);
@@ -52,380 +64,50 @@ static void level_crane_init(void);
 static void level_crane_update(void);
 static void level_crane_draw(void);
 
-uint32 sub_800131C8(void)
-{
-    uint32 buffer = sub_80042544(1600u), packet, index, texture, x, y, tile = 0u;
-    uint32 bottom;
-    R32(0x800651C0u) = buffer;
-    R32(0x80064A74u) = 0u;
-    R32(0x800651D4u) = sub_80039ADC(0x80064A78u);
-    packet = R32(0x800651C0u);
-    for (index = 0u; index < 40u; ++index, packet += 40u)
-    {
-        R8(packet + 3u) = 9u;
-        R8(packet + 7u) = 44u;
-        R8(packet + 12u) = R8(R32(0x800651D4u) + 24u);
-        R8(packet + 13u) = R8(R32(0x800651D4u) + 25u);
-        texture = R32(0x800651D4u);
-        R8(packet + 20u) = (uint8)(R8(texture + 24u) + R8(texture + 22u));
-        R8(packet + 21u) = R8(R32(0x800651D4u) + 25u);
-        R8(packet + 28u) = R8(R32(0x800651D4u) + 24u);
-        texture = R32(0x800651D4u);
-        R8(packet + 29u) = (uint8)(R8(texture + 25u) + R8(texture + 23u));
-        texture = R32(0x800651D4u);
-        R8(packet + 36u) = (uint8)(R8(texture + 24u) + R8(texture + 22u));
-        texture = R32(0x800651D4u);
-        bottom = R8(texture + 25u) + R8(texture + 23u);
-        R8(packet + 4u) = 128u;
-        R8(packet + 5u) = 128u;
-        R8(packet + 6u) = 128u;
-        R8(packet + 37u) = (uint8)bottom;
-        texture = R32(0x800651D4u);
-        R16(packet + 22u) = R16(texture + 8u);
-        R16(packet + 14u) = R16(texture + 10u);
-    }
-    for (y = 0u; y < 256u; y += 64u)
-        for (x = 0u; x < 320u; x += 64u, ++tile)
-        {
-            R16(0x8006564Cu + tile * 4u) = (uint16)x;
-            R16(0x8006564Eu + tile * 4u) = (uint16)y;
-        }
-    return 0u;
-}
 
-uint32 sub_80037B18(void)
+
+static uint32 camera_reset_intro(void)
 {
-    R32(0x800650E0u) = 0u;
-    R32(0x800650E4u) = 31u;
-    R32(0x800650E8u) = 0u;
+    FUNCTION_MARKER(0x80037B18u, "SLUS_009.69");
+    camera_intro_state.time = 0u;
+    camera_intro_state.step = 31u;
+    camera_intro_state.previous_time = 0u;
     return 31u;
 }
 
-/* TODO: Replace pending boundaries only after the callee ABI and image are reviewed */
-static uint32 race_pending(uint32 target, uint32 argument_count, const uint32 *arguments)
-{
-    uint32 index;
-    draft_agent1_missing_diagnostic("Untranslated race dependency %08X (%u arguments)", target, argument_count);
-    for (index = 0u; index < argument_count; ++index)
-        draft_agent1_missing_diagnostic(" %08X", arguments[index]);
-    draft_agent1_missing_diagnostic("\n");
-    abort();
-}
+typedef void (*LEVEL_CALLBACK)(void);
 
-static uint32 race_call0(uint32 target)
+typedef enum LEVEL_PHASE
 {
-    switch (target)
-    {
-        case 0x800BDA5C:
-            level_pipe_init();
-            return 0;
-        case 0x800BDA7C:
-            level_pipe_update();
-            return 0;
-        case 0x800BDA9C:
-            level_pipe_draw();
-            return 0;
-        case 0x800BDD68:
-            level_texture_init();
-            return 0;
-        case 0x800BDD88:
-            level_texture_update();
-            return 0;
-        case 0x800BE0BC:
-            level_particles();
-            return 0;
-        case 0x800BE6A0:
-            level_crane_init();
-            return 0;
-        case 0x800BE6C0:
-            level_crane_update();
-            return 0;
-        case 0x800BE6E0:
-            level_crane_draw();
-            return 0;
-        /* Empty callbacks in the otherwise nonempty level rows */
-        case 0x800BDDA8:
-        case 0x800BE0B4:
-        case 0x800BE0DC:
-            return 0;
-        /* Remaining reviewed empty entries in the level callback table */
-        case 0x800BDDB0:
-        case 0x800BDDB8:
-        case 0x800BDDC0:
-        case 0x800BDDC8:
-        case 0x800BDDD0:
-        case 0x800BDDD8:
-        case 0x800BDDE0:
-        case 0x800BDDE8:
-        case 0x800BDDF0:
-        case 0x800BDE10:
-        case 0x800BDE18:
-        case 0x800BDE20:
-        case 0x800BDE28:
-        case 0x800BDE30:
-        case 0x800BDE38:
-        case 0x800BE700:
-        case 0x800BE708:
-        case 0x800BE710:
-        case 0x800BE718:
-        case 0x800BE720:
-        case 0x800BE728:
-            return 0;
-        /* Level 4 callbacks each contain JR RA and a NOP delay slot */
-        case 0x800BDAD4:
-        case 0x800BDADC:
-        case 0x800BDAE4:
-            return 0;
-        /* Level 3 callbacks each contain JR RA and a NOP delay slot */
-        case 0x800BDABC:
-        case 0x800BDAC4:
-        case 0x800BDACC:
-            return 0;
-        /* Level 9 callbacks each contain JR RA and a NOP delay slot */
-        case 0x800BDDF8:
-        case 0x800BDE00:
-        case 0x800BDE08:
-            return 0;
-        case 0x800B8704:
-            game_800B8704();
-            return 0;
-        case 0x8009545C:
-            game_8009545C();
-            return 0;
-        case 0x800B9518:
-            game_800B9518();
-            return 0;
-        case 0x8002AD28:
-            return sub_8002AD28();
-        /* The complete original BD530 consists of JR RA and its NOP delay slot */
-        case 0x800AA78Cu:
-            game_800AA78C();
-            return 0u;
-        case 0x800AA544u:
-            game_800AA544();
-            return 0u;
-        case 0x800A9A68u:
-            game_800A9A68();
-            return 0u;
-        case 0x800BC0B4u:
-            game_800BC0B4();
-            return 0u;
-        case 0x800BB558u:
-            game_800BB558();
-            return 0u;
-        case 0x800B3810u:
-            game_800B3810();
-            return 0u;
-        case 0x8001372Cu:
-            return sub_8001372C();
-        case 0x80013364u:
-            sub_80013364();
-            return 0u;
-        case 0x800BA7B4u:
-            game_800BA7B4();
-            return 0u;
-        case 0x8001E328u:
-            return sub_8001E328();
-        case 0x800BD538u:
-            return 0u;
-        case 0x800BD540u:
-            return 0u;
-        case 0x800BD530u:
-            return 0u;
-        case 0x80016C68u:
-            return sub_80016C68();
-        case 0x8003BC1Cu:
-            return sub_8003BC1C();
-        case 0x8003A578u:
-            return sub_8003A578();
-        case 0x800399D4u:
-            return sub_800399D4();
-        case 0x80039908u:
-            return sub_80039908();
-        case 0x80039934u:
-            return sub_80039934();
-        case 0x80039A10u:
-            return sub_80039A10();
-        case 0x800200E0u:
-            return (uint32)sub_800200E0();
-        case 0x80017D38u:
-            return sub_80017D38();
-        case 0x80019F54u:
-            return sub_80019F54();
-        case 0x800BD4B8u:
-            game_800BD4B8();
-            return 0u;
-        case 0x80012C3Cu:
-            sub_80012C3C();
-            return 0u;
-        case 0x800208E4u:
-            return sub_800208E4();
-        case 0x8001697Cu:
-            return sub_8001697C();
-        case 0x80015664u:
-            return sub_80015664();
-        case 0x8001CD48u:
-            return sub_8001CD48();
-        case 0x800A9E24u:
-            game_800A9E24();
-            return 0u;
-        case 0x8009076Cu:
-            return game_8009076C();
-        case 0x8001F354u:
-            return sub_8001F354();
-        case 0x8001D1DCu:
-            return sub_8001D1DC();
-        case 0x8001EE94u:
-            return sub_8001EE94();
-        case 0x800AE17Cu:
-            game_800AE17C();
-            return 0u;
-        case 0x800AEB4Cu:
-            game_800AEB4C();
-            return 0u;
-        case 0x800B77CCu:
-            game_800B77CC();
-            return 0u;
-        case 0x8009564Cu:
-            game_8009564C();
-            return 0u;
-        case 0x80042754u:
-            return sub_80042754();
-        case 0x800B053Cu:
-            game_800B053C();
-            return 0u;
-        case 0x800B13A8u:
-            game_800B13A8();
-            return 0u;
-        case 0x80042784u:
-            return sub_80042784();
-        case 0x80017E68u:
-            return sub_80017E68();
-        case 0x80017C9Cu:
-            return sub_80017C9C();
-        case 0x80017D80u:
-            return sub_80017D80();
-        case 0x8003408Cu:
-            sub_8003408C();
-            return 0u;
-        case 0x8008F6F8u:
-            game_8008F6F8();
-            return 0u;
-        case 0x800B3924u:
-            game_800B3924();
-            return 0u;
-        default:
-            return race_pending(target, 0u, NULL);
-    }
-}
+    LEVEL_INIT,
+    LEVEL_UPDATE,
+    LEVEL_DRAW
+} LEVEL_PHASE;
 
-static uint32 race_call1(uint32 target, uint32 argument)
-{
-    if (target == 0x8001BAC0u)
-        return sub_8001BAC0(argument);
-    if (target == 0x8001BBB4u)
-        return sub_8001BBB4(argument);
-    if (target == 0x8003997Cu)
-    {
-        sub_8003997C(argument);
-        return 0u;
-    }
-    switch (target)
-    {
-        case 0x8008F784u:
-            game_8008F784(argument);
-            return 0u;
-        case 0x8003D9ACu:
-            return (uint32)DrawSync((sint32)argument);
-        case 0x80047044u:
-            return (uint32)VSync((sint32)argument);
-        case 0x80020430u:
-            return sub_80020430(argument);
-        case 0x8004261Cu:
-            return sub_8004261C(argument);
-        case 0x80021430u:
-            return sub_80021430(argument);
-        case 0x8001DEDCu:
-            return sub_8001DEDC(argument);
-        case 0x8001DFBCu:
-            return sub_8001DFBC(argument);
-        case 0x80012E90u:
-            return sub_80012E90(argument);
-        case 0x8008FCA4u:
-            game_8008FCA4(argument);
-            return 0u;
-        case 0x800A7794u:
-            game_800A7794(argument);
-            return 0u;
-        case 0x800B3638u:
-            game_800B3638(argument);
-            return 0u;
-        case 0x800B9374u:
-            game_800B9374(argument);
-            return 0u;
-        case 0x800A7098u:
-            game_800A7098(argument);
-            return 0u;
-        case 0x800A23CCu:
-            game_800A23CC(argument);
-            return 0u;
-        default:
-            return race_pending(target, 1u, &argument);
-    }
-}
+/* table in GAME.BIN 0x800BFD60 repeats these rows for reverse tracks */
+static const LEVEL_CALLBACK level_callbacks[15][3] = {
+    {NULL, NULL, NULL},
+    {level_pipe_init, level_pipe_update, level_pipe_draw},
+    {NULL, NULL, NULL},
+    {NULL, NULL, NULL},
+    {level_texture_init, level_texture_update, NULL},
+    {NULL, NULL, NULL},
+    {NULL, NULL, NULL},
+    {NULL, NULL, NULL},
+    {NULL, NULL, NULL},
+    {NULL, NULL, NULL},
+    {NULL, NULL, NULL},
+    {NULL, level_particles, NULL},
+    {level_crane_init, level_crane_update, level_crane_draw},
+    {NULL, NULL, NULL},
+    {NULL, NULL, NULL},
+};
 
-static uint32 race_call2(uint32 target, uint32 first, uint32 second)
-{
-    uint32 arguments[2] = {first, second};
-    if (target == 0x800A730Cu)
-    {
-        game_800A730C(first, second);
-        return 0u;
-    }
-    if (target == 0x80020A14u)
-        return sub_80020A14(first, second);
-    if (target == 0x80037DC8u)
-        return sub_80037DC8(first, second);
-    if (target == 0x80090C50u)
-    {
-        game_80090C50(first, second);
-        return 0u;
-    }
-    if (target == 0x80090858u)
-    {
-        game_80090858(first, second);
-        return 0u;
-    }
-    if (target == 0x80090040u)
-    {
-        game_80090040(first, second);
-        return 0u;
-    }
-    return race_pending(target, 2u, arguments);
-}
-
-static uint32 race_call3(uint32 target, uint32 first, uint32 second, uint32 third)
-{
-    uint32 arguments[3] = {first, second, third};
-    if (target == 0x80015780)
-        return sub_80015780(first, second, third);
-    if (target == 0x800B8DB8u)
-    {
-        game_800B8DB8(first, (sint32)second, (sint32)third);
-        return 0u;
-    }
-    if (target == 0x8001CDBCu)
-        return sub_8001CDBC(first, second, third);
-    if (target == 0x80036914u)
-        return sub_80036914(first, second, third);
-    return race_pending(target, 3u, arguments);
-}
-
-static void race_empty1E310(uint32 argument)
+static void race_empty1E310(const sint32 *argument)
 {
 }
 
-static void race_empty1E318(uint32 argument)
+static void race_empty1E318(const sint32 *argument)
 {
 }
 
@@ -433,77 +115,69 @@ static void race_empty42C44(void)
 {
 }
 
-uint32 sub_8003AAC8(uint32 player, uint32 first, uint32 second)
-{
-    uint32 address = 0x800654F8u + (player << 2);
-    if (first != ~0u)
-        R8(address) = (uint8)first;
-    if (second != ~0u)
-        R8(address + 1u) = (uint8)second;
-    return ~0u;
-}
 
-uint32 sub_800151DC(void)
+
+uint32 race_run(void)
 {
-    if (R32(0x800593A8u))
-        sub_8001BCAC();
+    FUNCTION_MARKER(0x800151DCu, "SLUS_009.69");
+    if (race_config.split_active)
+        race_run_split();
     else
-        sub_80013A9C();
-    sub_8003AAC8(0u, 0u, 0u);
-    return sub_8003AAC8(1u, 0u, 0u);
+        race_run_single();
+    pads_set_rumble(0u, 0u, 0u);
+    return pads_set_rumble(1u, 0u, 0u);
 }
 
-static void race_dispatch_slot(uint32 slot)
+static void level_dispatch(LEVEL_PHASE phase)
 {
-    uint32 target = R32(0x800BFD60u + (R32(0x80064C08u) - 1u) * 12u + slot);
-    race_call0(target);
+    uint32 index = race_config.level - 1u;
+    LEVEL_CALLBACK callback;
+    if (index >= 30u)
+        abort();
+    callback = level_callbacks[index % 15u][phase];
+    if (callback)
+        callback();
 }
 
-static void race_copy_camera(uint32 destination)
+static void race_copy_camera(MATRIX *dst)
 {
-    uint32 offset, first, second;
-    for (offset = 0u; offset < 32u; offset += 8u)
-    {
-        first = R32(0x80081BA4u + offset);
-        second = R32(0x80081BA8u + offset);
-        R32(destination + offset) = first;
-        R32(destination + offset + 4u) = second;
-    }
+    memcpy(dst, &geometry.view_rot, sizeof(*dst));
 }
 
 static void race_message(uint32 messages, uint32 width)
 {
-    uint32 measured = race_call2(0x80020A14u, 5u, R32(messages + R32(0x80064B8Cu) * 4u));
+    uint32 measured = race_text_measure(5u, (const char *)psx_addr(R32(messages + game_settings.language * 4u), 1u));
     uint32 remaining = width - measured;
-    uint32 text = R32(messages + R32(0x80064B8Cu) * 4u);
-    sub_80020AB8(5u, (sint32)(remaining + (remaining >> 31)) >> 1, 24, (const char *)psx_addr(text, 1u));
+    uint32 text = R32(messages + game_settings.language * 4u);
+    race_text_draw(5u, (sint32)(remaining + (remaining >> 31)) >> 1, 24, (const char *)psx_addr(text, 1u));
 }
 
-uint32 sub_80013A9C(void)
+uint32 race_run_single(void)
 {
-    uint32 players, index, count, result, argument, value, pointer;
+    FUNCTION_MARKER(0x80013A9Cu, "SLUS_009.69");
+    uint32 players, index, count, result, argument, value, pointer, music_level;
     /* Native C uses the host stack instead of the original 46FF4 stack swap */
     R32(0x800651B0u) = 0u;
-    R32(0x800655A4u) = 0u;
-    R32(0x800651D0u) = 0u;
+    resource_stream_heap.reset_word = 0u;
+    race_flow.pause_exit = 0u;
     R32(0x800651D8u) = 0u;
     R32(0x800651DCu) = 1u;
-    R32(0x800651ACu) = 0u;
-    R32(0x80064A30u) = 0u;
+    race_flow.stop_single = 0u;
+    race_clock.tick = 0u;
     R32(0x80064A38u) = 0u;
     R32(0x800651B8u) = 0u;
-    race_empty1E318(0x80066D78u);
-    race_empty1E310(0x80066D84u + R32(0x800651D8u) * 952u);
-    race_call0(0x80016C68u);
-    value = R32(0x8006511Cu);
-    pointer = R32(0x80065120u);
+    race_empty1E318(vehicle_position[0]);
+    race_empty1E310(vehicle_velocity[R32(0x800651D8u)]);
+    race_update_standings();
+    value = frame_state.viewport_width;
+    pointer = frame_state.viewport_height;
     R32(0x8006522Cu) = 0u;
     R32(0x80065230u) = 0u;
     R32(0x80065240u) = value;
     R32(0x8006524Cu) = pointer;
-    R32(0x80065198u) = race_call1(0x80047044u, ~0u);
-    race_dispatch_slot(0u);
-    players = R32(0x80065254u);
+    R32(0x80065198u) = (uint32)VSync(-1);
+    level_dispatch(LEVEL_INIT);
+    players = race_config.vehicle_count;
     R32(0x800651A0u) = 0u;
     if ((sint32)players > 0)
     {
@@ -511,28 +185,31 @@ uint32 sub_80013A9C(void)
         {
             game_8009A114(0x80066D14u + R32(0x800651A0u) * 952u);
             index = R32(0x800651A0u) + 1u;
-            count = R32(0x80065254u);
+            count = race_config.vehicle_count;
             R32(0x800651A0u) = index;
         } while ((sint32)index < (sint32)count);
     }
-    race_call1(0x8001DEDCu, 0u);
-    sub_800131C8();
-    R32(0x80064A58u) = 0u;
+    audio_reverb_init(0u);
+    finish_skull_init();
+    race_flow.exit_single = 0u;
     R32(0x80064A2Cu) = 0u;
-    sub_80037B18();
-    race_call1(0x80020430u, R8(0x800593ABu + R32(0x80064C08u)));
-    value = R32(0x80065338u);
-    result = R32(0x80064A58u);
+    camera_reset_intro();
+    music_level = race_config.level;
+    if (music_level > sizeof(race_level_music))
+        abort();
+    music_play_track(music_level ? race_level_music[music_level - 1u] : (uint8)(race_config.split_active >> 24));
+    value = pad_calibrated_type[0];
+    result = race_flow.exit_single;
     R32(0x800651A4u) = value;
     while (!result)
     {
-        if (R32(0x800651D0u) || R32(0x800651ACu))
-            R32(0x80064A40u) = 1u;
+        if (race_flow.pause_exit || race_flow.stop_single)
+            race_flow.fade_requested = 1u;
         race_empty42C44();
-        race_call0(0x80017D38u);
-        race_call0(0x80019F54u);
-        race_call0(0x800BD4B8u);
-        players = R32(0x80065254u);
+        vehicle_reset_visibility();
+        sub_80019F54();
+        game_800BD4B8();
+        players = race_config.vehicle_count;
         R32(0x80064A34u) = 0u;
         R32(0x800651A0u) = 0u;
         if ((sint32)players > 0)
@@ -540,38 +217,38 @@ uint32 sub_80013A9C(void)
             do
             {
                 index = R32(0x800651A0u);
-                if (R8(0x80066E8Eu + index * 952u) & 1u)
+                if (vehicle_damage[index].flags & 1u)
                     R32(0x80064A34u) += 1u;
                 R32(0x800651A0u) = index + 1u;
             } while ((sint32)(index + 1u) < (sint32)players);
         }
-        sub_8003A578();
-        value = R32(0x80065538u);
+        pads_sample();
+        value = pad_inputs[0].type;
         if (R32(0x800651A4u) != value)
         {
-            game_8008F9A8(0u);
-            value = R32(0x80065538u);
+            pad_apply_settings(0u);
+            value = pad_inputs[0].type;
         }
-        pointer = R32(0x80064B5Cu);
+        pointer = race_flow.attract_active;
         R32(0x800651A4u) = value;
-        if ((pointer || R32(0x80065110u) == 1u) && (R16(0x80065524u) || R16(0x80065526u)))
-            R32(0x80064A40u) = 1u;
-        if (R32(0x80064B5Cu) && (R32(0x80064A30u) & 15u) < 8u)
+        if ((pointer || race_flow.replay_active == 1u) && (pad_inputs[0].pressed || pad_inputs[1].pressed))
+            race_flow.fade_requested = 1u;
+        if (race_flow.attract_active && (race_clock.tick & 15u) < 8u)
         {
-            race_call1(0x80021430u, 3u);
+            race_font_set_color(3u);
             race_message(0x80059378u, 320u);
         }
-        else if (R32(0x80065110u) == 1u && (R32(0x80064A30u) & 15u) < 8u)
+        else if (race_flow.replay_active == 1u && (race_clock.tick & 15u) < 8u)
         {
-            race_call1(0x80021430u, 3u);
+            race_font_set_color(3u);
             race_message(0x8005938Cu, 320u);
         }
-        race_call0(0x80012C3Cu);
-        race_call0(0x800208E4u);
-        race_call1(0x8008FCA4u, 0u);
-        if (!R32(0x80064B5Cu))
+        cheats_update();
+        race_font_packets_begin();
+        race_input_encode(0u);
+        if (!race_flow.attract_active)
         {
-            if (R8(0x80065538u) == 255u)
+            if ((uint8)pad_inputs[0].type == 255u)
             {
                 R32(0x80064A80u) += 1u;
                 if ((sint32)R32(0x80064A80u) >= 31)
@@ -583,194 +260,201 @@ uint32 sub_80013A9C(void)
                 R32(0x8006519Cu) = 0u;
             }
         }
-        sub_800399D4();
-        sub_80039908();
-        race_call0(0x80042754u);
-        race_call2(0x80090040u, 0u, 0u);
-        if (R32(0x800593A0u))
+        frame_select_next_buffer();
+        frame_begin_draw();
+        scene_packets_begin();
+        race_input_apply(0u, 0u);
+        if (race_config.track_kind)
         {
-            race_call0(0x800B8704u);
-            race_call0(0x8009545Cu);
+            game_800B8704();
+            collision_update_arena();
         }
         else
         {
-            race_call0(0x800B77CCu);
-            race_call0(0x8009564Cu);
+            race_update_track_drivers();
+            collision_update_track();
         }
         value = R32(0x80064A54u);
         if (value)
         {
-            race_call3(0x80015780u, 0u, value, 0x80066D78u);
+            sub_80015780(0u, value, vehicle_position[0]);
             R32(0x80064A54u) = 0u;
         }
-        race_call0(0x8001697Cu);
-        race_call1(0x8001DFBCu, 0u);
-        race_call0(0x8001D1DCu);
-        race_call0(0x8001EE94u);
-        race_call0(0x80015664u);
-        race_call0(0x800AE17Cu);
-        R32(0x80064A58u) = race_call1(0x80012E90u, 0u);
-        race_call0(0x800AEB4Cu);
-        race_call0(0x80016C68u);
-        race_call0(0x8003408Cu);
-        race_call2(0x80037DC8u, 0x80066D14u + R32(0x800651D8u) * 952u, 0u);
-        race_call2(0x80090C50u, 0x80066D14u, R8(0x800670B8u));
-        race_call3(0x8001CDBCu, 0u, 0x80066D14u, R8(0x800670B8u));
-        race_call0(0x8008F6F8u);
-        race_call0(0x800B3924u);
-        race_call1(0x800A7098u, 0x80066D14u + R32(0x800651D8u) * 952u);
-        if (R32(0x80064B5Cu) || R32(0x80065110u) == 1u || !R32(0x80059764u))
-            sub_8003AAC8(0u, 0u, 0u);
+        track_map_vehicles();
+        audio_reverb_update(0u);
+        sub_8001D1DC();
+        sub_8001EE94();
+        race_update_scores_and_shields();
+        game_800AE17C();
+        race_flow.exit_single = race_fade_draw(0u);
+        effects_advance_damage();
+        race_update_standings();
+        car_parts_update_all();
+        camera_update(0x80066D14u + R32(0x800651D8u) * 952u, 0u);
+        game_80090C50(0x80066D14u, vehicle_ground[0].surface_type);
+        sub_8001CDBC(0u, 0x80066D14u, vehicle_ground[0].surface_type);
+        debris_update();
+        flare_build();
+        game_800A7098(0x80066D14u + R32(0x800651D8u) * 952u);
+        if (race_flow.attract_active || race_flow.replay_active == 1u || !pad_vibration[0])
+            pads_set_rumble(0u, 0u, 0u);
         else
-            race_call2(0x80090858u, 0u, 0u);
+            game_80090858(0u, 0u);
         argument = ~0u;
-        if (!R8(0x800670C2u) && R32(0x80065110u) != 1u && !R32(0x80064B5Cu))
+        if (!vehicle_ground[0].airborne_mask && race_flow.replay_active != 1u && !race_flow.attract_active)
             argument = 0u;
-        race_call1(0x800A7794u, argument);
-        race_call0(0x800B053Cu);
-        race_call0(0x800B13A8u);
-        race_call1(0x800B3638u, 0x80066D14u + R32(0x800651D8u) * 952u);
-        if (R32(0x800593A0u))
-            race_call0(0x800B9518u);
+        sky_draw(argument);
+        surface_update_trails();
+        surface_draw_trails();
+        game_800B3638(0x80066D14u + R32(0x800651D8u) * 952u);
+        if (race_config.track_kind)
+            arena_draw_models();
         else
         {
-            race_call3(0x800B8DB8u, 0u, (uint32)(sint32)(sint16)R16(0x80066D6Eu), (uint32)(sint32)(sint16)R16(0x80066D70u));
-            race_call1(0x800B9374u, 0u);
+            circuit_update_sections(0u, (sint32)(sint16)(uint16)vehicle_track[0u].next_section, (sint32)(sint16)(uint16)vehicle_track[0u].progress);
+            circuit_draw_sections(0u);
         }
-        race_dispatch_slot(4u);
-        race_dispatch_slot(8u);
-        race_call0(0x80017E68u);
-        race_call0(0x80017C9Cu);
-        race_call0(0x80017D80u);
-        race_call0(0x800AA78Cu);
-        race_call0(0x800AA544u);
-        race_call1(0x8008F784u, 0u);
-        race_call0(0x800A9A68u);
-        race_call0(0x800BC0B4u);
-        race_call0(0x800BB558u);
-        race_call0(0x80042784u);
-        race_call1(0x8003D9ACu, 0u);
-        race_call0(0x800B3810u);
-        race_call1(0x8003D9ACu, 0u);
+        level_dispatch(LEVEL_UPDATE);
+        level_dispatch(LEVEL_DRAW);
+        vehicle_assign_detail_models();
+        vehicle_draw_active();
+        vehicle_deactivate_hidden_effects();
+        scene_update_objects();
+        scene_draw_objects();
+        debris_draw(0u);
+        effects_update_and_draw();
+        fragments_update_and_draw();
+        game_800BB558();
+        scene_packets_track_usage();
+        DrawSync(0);
+        flare_sample();
+        DrawSync(0);
         do
         {
-            value = race_call1(0x80047044u, ~0u);
+            value = (uint32)VSync(-1);
         } while ((sint32)(value - R32(0x80065198u)) < 2);
-        R32(0x80065198u) = race_call1(0x80047044u, ~0u);
-        sub_800200E0();
-        sub_80039934();
-        sub_80039A10();
-        R32(0x80064A30u) += 1u;
-        race_call0(0x8001372Cu);
-        if (R32(0x80064B5Cu) || R32(0x80065110u) == 1u)
+        R32(0x80065198u) = (uint32)VSync(-1);
+        music_poll();
+        frame_submit_environment();
+        frame_submit_ordering_table();
+        race_clock.tick += 1u;
+        sub_8001372C();
+        if (race_flow.attract_active || race_flow.replay_active == 1u)
         {
-            if (R16(0x80065520u))
-                R32(0x800651ACu) = 1u;
-            if (R16(0x80065522u))
-                R32(0x800651ACu) = 1u;
-            if (R32(0x80064B5Cu))
+            if (pad_inputs[0].buttons)
+                race_flow.stop_single = 1u;
+            if (pad_inputs[1].buttons)
+                race_flow.stop_single = 1u;
+            if (race_flow.attract_active)
             {
                 R32(0x800651B8u) += 1u;
                 if ((sint32)R32(0x800651B8u) >= 901)
-                    R32(0x800651ACu) = 1u;
+                    race_flow.stop_single = 1u;
             }
         }
-        else if (!R32(0x80064A44u))
+        else if (!race_flow.finish_state)
         {
-            race_call0(0x800BA7B4u);
-            if (R32(0x80064A30u) >= 0x4651u)
-                R32(0x800651ACu) = 1u;
+            pause_run();
+            if (race_clock.tick >= 0x4651u)
+                race_flow.stop_single = 1u;
         }
-        race_call0(0x80013364u);
+        finish_skull_draw();
         if (R32(0x80064A84u) == 2u)
-            race_call0(0x8001CBACu);
-        result = R32(0x80064A58u);
+            audio_lock_race_voices();
+        result = race_flow.exit_single;
     }
-    race_call0(0x8001CD48u);
-    race_call0(0x8001E328u);
-    sub_8003AAC8(0u, 0u, 0u);
-    race_call1(0x8004261Cu, R32(0x800651BCu));
-    if (!R32(0x80064A2Cu) && !R32(0x80064B5Cu) && !R8(0x80064EA1u))
-        race_call0(0x8002AD28u);
-    race_call1(0x8003D9ACu, 0u);
-    race_call1(0x80047044u, 0u);
-    race_call0(0x8001E328u);
-    return race_call0(0x8001CD48u);
+    sub_8001CD48();
+    audio_pause_voices();
+    pads_set_rumble(0u, 0u, 0u);
+    resource_stream_shutdown();
+    if (!R32(0x80064A2Cu) && !race_flow.attract_active && !race_flow.repeat_requested)
+        sub_8002AD28();
+    DrawSync(0);
+    VSync(0);
+    audio_pause_voices();
+    return sub_8001CD48();
 }
 
 static void race_render_screen(uint32 player)
 {
     uint32 object = player ? 0x800670CCu : 0x80066D14u;
     uint32 argument;
-    race_call1(player ? 0x8001BBB4u : 0x8001BAC0u, R32(0x8006527Cu));
-    sub_800399D4();
-    sub_80039908();
+    if (player)
+        sub_8001BBB4(R32(0x8006527Cu));
+    else
+        sub_8001BAC0(R32(0x8006527Cu));
+    frame_select_next_buffer();
+    frame_begin_draw();
     if (!player)
     {
-        uint32 ordering_table = R32(0x80065118u);
-        uint32 slot = R32(ordering_table + 112u);
-        R32(0x80073D70u) = (R32(0x80073D70u) & 0xFF000000u) | (R32(slot) & 0xFFFFFFu);
-        slot = R32(ordering_table + 112u);
-        R32(slot) = (R32(slot) & 0xFF000000u) | 0x00073D70u;
+        uint8 *ordering_table = (uint8 *)frame_state.current->ot;
+        uint8 *slot = ordering_table;
+        R32(0x80073D70u) = (R32(0x80073D70u) & 0xFF000000u) | (xport_load_le32(slot) & 0xFFFFFFu);
+        slot = ordering_table;
+        xport_store_le32(slot, (xport_load_le32(slot) & 0xFF000000u) | 0x00073D70u);
     }
-    race_call0(0x80042754u);
+    scene_packets_begin();
     if (!player)
-        race_call0(0x800208E4u);
-    race_call2(0x80037DC8u, object, player);
-    race_copy_camera(player ? 0x80073DD0u : 0x80073DB0u);
+        race_font_packets_begin();
+    camera_update(object, player);
+    race_copy_camera(geometry.listener + player);
     if (player)
-        R32(0x80064D18u) = 1u;
-    race_call2(0x800A730Cu, object, player);
-    race_call1(0x800A23CCu, player);
-    if (R32(0x800593A0u))
-        race_call0(0x800B9518u);
+        sound_control.split_updates = 1u;
+    game_800A730C(object, player);
+    hud_start_draw(player);
+    if (race_config.track_kind)
+        arena_draw_models();
     else
     {
-        race_call3(0x800B8DB8u, player, (uint32)(sint32)(sint16)R16(object + 90u), (uint32)(sint32)(sint16)R16(object + 92u));
-        race_call1(0x800B9374u, player);
+        circuit_update_sections(player, (sint32)(sint16)(uint16)vehicle_track[(((object) - 0x80066D14u) / 952u)].next_section, (sint32)(sint16)(uint16)vehicle_track[(((object) - 0x80066D14u) / 952u)].progress);
+        circuit_draw_sections(player);
     }
-    race_call0(0x80017C9Cu);
-    race_call0(0x80042784u);
-    race_dispatch_slot(8u);
-    race_call0(0x800BC0B4u);
-    race_call0(player ? 0x800A9E24u : 0x800A9A68u);
-    race_call1(0x8008F784u, player);
+    vehicle_draw_active();
+    scene_packets_track_usage();
+    level_dispatch(LEVEL_DRAW);
+    fragments_update_and_draw();
+    if (player)
+        effects_draw_second_view();
+    else
+        effects_update_and_draw();
+    debris_draw(player);
     argument = 0u;
-    if (R8(object + 942u) || R32(0x80065110u) == 1u || R32(0x80064B5Cu))
+    if (vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask || race_flow.replay_active == 1u || race_flow.attract_active)
         argument = ~0u;
-    race_call1(0x800A7794u, argument);
-    if (R32(0x80065110u) == 1u && (R32(0x80064A30u) & 15u) < 8u)
+    sky_draw(argument);
+    if (race_flow.replay_active == 1u && (race_clock.tick & 15u) < 8u)
     {
         if (!player)
-            race_call1(0x80021430u, 3u);
-        race_message(0x8005938Cu, R32(0x80064B68u) ? 160u : 320u);
+            race_font_set_color(3u);
+        race_message(0x8005938Cu, race_config.split_vertical ? 160u : 320u);
     }
     if (player)
-        race_call0(0x80017D80u);
+        vehicle_deactivate_hidden_effects();
     else
-        sub_800200E0();
-    R32(0x80064D0Cu) = race_call1(0x80012E90u, player);
-    race_call1(0x8003997Cu, R32(0x8006527Cu));
-    sub_80039A10();
+        music_poll();
+    race_flow.exit_split = race_fade_draw(player);
+    frame_submit_buffer(R32(0x8006527Cu));
+    frame_submit_ordering_table();
 }
 
-uint32 sub_8001BCAC(void)
+uint32 race_run_split(void)
 {
-    uint32 viewport, players, index, count, first, second, result;
+    FUNCTION_MARKER(0x8001BCACu, "SLUS_009.69");
+    uint32 viewport, players, index, count, first, second, result, music_level;
     /* Native C uses the host stack instead of the original 46FF4 stack swap */
-    viewport = R32(0x80064B68u);
-    R32(0x800655A4u) = 0u;
-    R32(0x800651D0u) = 0u;
+    viewport = race_config.split_vertical;
+    resource_stream_heap.reset_word = 0u;
+    race_flow.pause_exit = 0u;
     R32(0x800651D8u) = 0u;
     R32(0x800651DCu) = 1u;
-    R32(0x8006528Cu) = 0u;
-    R32(0x80064A30u) = 0u;
-    R32(0x80064B68u) = viewport;
+    race_flow.stop_split = 0u;
+    race_clock.tick = 0u;
+    race_config.split_vertical = viewport;
     if (viewport)
     {
-        R32(0x8006511Cu) = 160u;
-        R32(0x80065120u) = 240u;
-        sub_8003BC1C();
+        frame_state.viewport_width = 160u;
+        frame_state.viewport_height = 240u;
+        projection_update_frustum();
         R8(0x80073D73u) = 3u;
         R8(0x80073D77u) = 64u;
         R16(0x80073D78u) = 159u;
@@ -783,9 +467,9 @@ uint32 sub_8001BCAC(void)
     }
     else
     {
-        R32(0x8006511Cu) = 320u;
-        R32(0x80065120u) = 120u;
-        sub_8003BC1C();
+        frame_state.viewport_width = 320u;
+        frame_state.viewport_height = 120u;
+        projection_update_frustum();
         R8(0x80073D73u) = 3u;
         R8(0x80073D77u) = 64u;
         R8(0x80073D74u) = 0u;
@@ -796,44 +480,47 @@ uint32 sub_8001BCAC(void)
         R16(0x80073D7Cu) = 320u;
         R16(0x80073D7Eu) = 119u;
     }
-    R32(0x8006527Cu) = R32(0x80065128u);
+    R32(0x8006527Cu) = frame_state.buffer_index;
     R32(0x8006526Cu) = (uint32)VSync(-1);
-    R32(0x800651D0u) = 0u;
-    race_dispatch_slot(0u);
-    players = R32(0x80065254u);
+    race_flow.pause_exit = 0u;
+    level_dispatch(LEVEL_INIT);
+    players = race_config.vehicle_count;
     R32(0x80065274u) = 0u;
     if ((sint32)players > 0)
     {
         do
         {
             game_8009A114(0x80066D14u + R32(0x80065274u) * 952u);
-            count = R32(0x80065254u);
+            count = race_config.vehicle_count;
             index = R32(0x80065274u) + 1u;
             R32(0x80065274u) = index;
         } while ((sint32)index < (sint32)count);
     }
-    race_call3(0x80036914u, 0x80066D3Cu, 1u, 0u);
-    race_call3(0x80036914u, 0x800670F4u, 1u, 1u);
-    race_empty1E318(0x80066D78u + R32(0x800651D8u) * 952u);
-    race_empty1E310(0x80066D84u + R32(0x800651D8u) * 952u);
-    race_call1(0x8001DEDCu, 0u);
-    sub_800131C8();
-    R32(0x80064D0Cu) = 0u;
+    camera_apply_preset(vehicle_orientation[0].euler, 1u, 0u);
+    camera_apply_preset(vehicle_orientation[1].euler, 1u, 1u);
+    race_empty1E318(vehicle_position[R32(0x800651D8u)]);
+    race_empty1E310(vehicle_velocity[R32(0x800651D8u)]);
+    audio_reverb_init(0u);
+    finish_skull_init();
+    race_flow.exit_split = 0u;
     R32(0x80064A2Cu) = 0u;
-    sub_80037B18();
-    race_call1(0x80020430u, R8(0x800593ABu + R32(0x80064C08u)));
-    first = R32(0x80065338u);
-    second = R32(0x8006533Cu);
-    result = R32(0x80064D0Cu);
+    camera_reset_intro();
+    music_level = race_config.level;
+    if (music_level > sizeof(race_level_music))
+        abort();
+    music_play_track(music_level ? race_level_music[music_level - 1u] : (uint8)(race_config.split_active >> 24));
+    first = pad_calibrated_type[0];
+    second = pad_calibrated_type[1];
+    result = race_flow.exit_split;
     R32(0x80065280u) = first;
     R32(0x80065284u) = second;
     while (!result)
     {
-        if (R32(0x800651D0u) || R32(0x8006528Cu))
-            R32(0x80064A40u) = 1u;
-        race_call0(0x80019F54u);
-        race_call0(0x800BD4B8u);
-        players = R32(0x80065254u);
+        if (race_flow.pause_exit || race_flow.stop_split)
+            race_flow.fade_requested = 1u;
+        sub_80019F54();
+        game_800BD4B8();
+        players = race_config.vehicle_count;
         R32(0x80064A34u) = 0u;
         R32(0x80065274u) = 0u;
         if ((sint32)players > 0)
@@ -841,132 +528,132 @@ uint32 sub_8001BCAC(void)
             do
             {
                 index = R32(0x80065274u);
-                if (R8(0x80066E8Eu + index * 952u) & 1u)
+                if (vehicle_damage[index].flags & 1u)
                     R32(0x80064A34u) += 1u;
                 R32(0x80065274u) = index + 1u;
             } while ((sint32)(index + 1u) < (sint32)players);
         }
-        sub_8003A578();
-        if (R32(0x80065280u) != R32(0x80065538u))
-            game_8008F9A8(0u);
-        if (R32(0x80065284u) != R32(0x8006553Cu))
-            game_8008F9A8(1u);
-        first = R32(0x80065538u);
-        second = R32(0x8006553Cu);
+        pads_sample();
+        if (R32(0x80065280u) != pad_inputs[0].type)
+            pad_apply_settings(0u);
+        if (R32(0x80065284u) != pad_inputs[1].type)
+            pad_apply_settings(1u);
+        first = pad_inputs[0].type;
+        second = pad_inputs[1].type;
         R32(0x80065280u) = first;
         R32(0x80065284u) = second;
-        race_call1(0x8008FCA4u, 0u);
-        race_call1(0x8008FCA4u, 1u);
-        race_call2(0x80090040u, 0u, 0u);
-        race_call2(0x80090040u, 1u, 1u);
-        race_call0(0x8009076Cu);
-        race_call0(0x80012C3Cu);
-        first = R32(0x800593A0u);
+        race_input_encode(0u);
+        race_input_encode(1u);
+        race_input_apply(0u, 0u);
+        race_input_apply(1u, 1u);
+        race_input_balance_throttle();
+        cheats_update();
+        first = race_config.track_kind;
         R32(0x8006527Cu) ^= 1u;
         if (first)
         {
-            race_call0(0x800B8704u);
-            race_call0(0x8009545Cu);
+            game_800B8704();
+            collision_update_arena();
         }
         else
         {
-            race_call0(0x800B77CCu);
-            race_call0(0x8009564Cu);
+            race_update_track_drivers();
+            collision_update_track();
         }
-        race_call0(0x8001697Cu);
-        race_call1(0x8001DFBCu, 0u);
-        race_call0(0x8001D1DCu);
-        race_call0(0x8001F354u);
-        race_call0(0x80015664u);
-        race_call0(0x800AE17Cu);
-        race_call0(0x8001372Cu);
-        if (R32(0x80065110u) == 1u)
+        track_map_vehicles();
+        audio_reverb_update(0u);
+        sub_8001D1DC();
+        sub_8001F354();
+        race_update_scores_and_shields();
+        game_800AE17C();
+        sub_8001372C();
+        if (race_flow.replay_active == 1u)
         {
-            if (R16(0x80065520u))
-                R32(0x8006528Cu) = 1u;
-            if (R16(0x80065522u))
-                R32(0x8006528Cu) = 1u;
+            if (pad_inputs[0].buttons)
+                race_flow.stop_split = 1u;
+            if (pad_inputs[1].buttons)
+                race_flow.stop_split = 1u;
         }
         else
         {
-            race_call0(0x800BA7B4u);
-            if (R32(0x80064A30u) >= 0x4651u)
-                R32(0x8006528Cu) = 1u;
+            pause_run();
+            if (race_clock.tick >= 0x4651u)
+                race_flow.stop_split = 1u;
         }
-        R32(0x80065128u) = 1u;
-        /* TODO: Review the full 16C68 ABI before replacing its pending boundary */
-        race_call0(0x80016C68u);
-        race_call0(0x8003408Cu);
-        race_call0(0x8008F6F8u);
-        race_call0(0x800AEB4Cu);
-        if (R32(0x80064B5Cu) || R32(0x80065110u) == 1u || !R32(0x80059764u))
-            sub_8003AAC8(0u, 0u, 0u);
+        frame_state.buffer_index = 1u;
+        race_update_standings();
+        car_parts_update_all();
+        debris_update();
+        effects_advance_damage();
+        if (race_flow.attract_active || race_flow.replay_active == 1u || !pad_vibration[0])
+            pads_set_rumble(0u, 0u, 0u);
         else
-            race_call2(0x80090858u, 0u, 0u);
-        if (R32(0x80064B5Cu) || R32(0x80065110u) == 1u || !R32(0x80059768u))
-            sub_8003AAC8(1u, 0u, 0u);
+            game_80090858(0u, 0u);
+        if (race_flow.attract_active || race_flow.replay_active == 1u || !pad_vibration[1])
+            pads_set_rumble(1u, 0u, 0u);
         else
-            race_call2(0x80090858u, 1u, 1u);
-        race_dispatch_slot(4u);
-        R32(0x80064A30u) += 1u;
+            game_80090858(1u, 1u);
+        level_dispatch(LEVEL_UPDATE);
+        race_clock.tick += 1u;
         race_empty42C44();
-        race_call1(0x8003D9ACu, 0u);
-        race_call0(0x80017D38u);
+        DrawSync(0);
+        vehicle_reset_visibility();
         race_render_screen(0u);
         race_render_screen(1u);
         /* Service host events after both viewports are complete */
         psx_native_poll_events();
-        race_call0(0x80013364u);
-        result = R32(0x80064D0Cu);
+        finish_skull_draw();
+        result = race_flow.exit_split;
     }
-    race_call0(0x8001CD48u);
-    race_call0(0x8001E328u);
-    sub_8003AAC8(0u, 0u, 0u);
-    sub_8003AAC8(1u, 0u, 0u);
-    race_call1(0x8004261Cu, R32(0x800651BCu));
-    if (!R32(0x80064A2Cu) && !R8(0x80064EA1u))
-        race_call0(0x8002AD28u);
-    race_call1(0x8003D9ACu, 0u);
+    sub_8001CD48();
+    audio_pause_voices();
+    pads_set_rumble(0u, 0u, 0u);
+    pads_set_rumble(1u, 0u, 0u);
+    resource_stream_shutdown();
+    if (!R32(0x80064A2Cu) && !race_flow.repeat_requested)
+        sub_8002AD28();
+    DrawSync(0);
     return (uint32)VSync(0);
 }
 
-uint32 sub_80016C68(void)
+static uint32 race_update_standings(void)
 {
+    FUNCTION_MARKER(0x80016C68u, "SLUS_009.69");
     uint16 progress_cache[44];
-    uint32 result = R32(0x800593A0u);
-    uint32 count, index, swaps, first, second, first_object, second_object;
+    uint32 result = race_config.track_kind;
+    uint32 count, index, swaps, first, second;
     uint32 first_distance, second_distance, first_progress, second_progress;
     uint32 length, baseline, object, lap, next_lap, threshold, crossed, sum, previous_laps;
     if (result == 1u)
         return result;
-    result = R32(0x80064A44u);
+    result = race_flow.finish_state;
     if (result == 1u)
         return result;
-    count = R32(0x80065254u);
+    count = race_config.vehicle_count;
     for (index = 0u; (sint32)index < (sint32)count; ++index)
+    {
         progress_cache[index] = 0xC001u;
+    }
     do
     {
         swaps = 0u;
-        for (index = 0u; (sint32)index < (sint32)(R32(0x80065254u) - 1u); ++index)
+        for (index = 0u; (sint32)index < (sint32)(race_config.vehicle_count - 1u); ++index)
         {
-            first = R8(0x80066B1Cu + index);
-            first_object = 0x80066D14u + first * 952u;
-            if (R8(first_object + 945u))
+            first = race_flow.order[index];
+            if (race_flow.standings[first].finished)
                 continue;
-            second = R8(0x80066B1Du + index);
-            first_distance = R16(first_object + 92u);
-            second_object = 0x80066D14u + second * 952u;
-            second_distance = R16(second_object + 92u);
-            if (R32(0x80059738u) == 2u)
+            second = race_flow.order[index + 1u];
+            first_distance = (uint16)vehicle_track[first].progress;
+            second_distance = (uint16)vehicle_track[second].progress;
+            if (game_selection.mode == 2u)
             {
-                uint32 turnaround = R32(0x80064C14u);
+                uint32 turnaround = race_config.last_local_player;
                 if ((sint32)turnaround >= (sint32)first)
-                    first_distance = R32(R32(0x800651E4u) + 60u) - first_distance;
+                    first_distance = level_info.start_section - first_distance;
                 if ((sint32)turnaround >= (sint32)second)
-                    second_distance = R32(R32(0x800651E4u) + 60u) - second_distance;
+                    second_distance = level_info.start_section - second_distance;
             }
-            if (R8(0x800670C5u + first * 952u) || R8(0x800670C5u + second * 952u))
+            if (race_flow.standings[first].finished || race_flow.standings[second].finished)
                 continue;
             if ((sint16)first_distance < (sint16)second_distance)
                 goto swap_pair;
@@ -974,8 +661,8 @@ uint32 sub_80016C68(void)
                 continue;
             if ((sint16)progress_cache[first] == -16383)
             {
-                first_progress = sub_8002F4A4(first_object + 88u, first_object + 100u);
-                if (R32(0x80059738u) == 2u && (sint32)first < (sint32)R32(0x8005973Cu))
+                first_progress = track_section_fraction(&vehicle_track[first], vehicle_position[first]);
+                if (game_selection.mode == 2u && (sint32)first < (sint32)game_selection.player_count)
                     first_progress = 256u - first_progress;
                 progress_cache[first] = (uint16)first_progress;
             }
@@ -983,8 +670,8 @@ uint32 sub_80016C68(void)
                 first_progress = (uint32)(sint32)(sint16)progress_cache[first];
             if ((sint16)progress_cache[second] == -16383)
             {
-                second_progress = sub_8002F4A4(second_object + 88u, second_object + 100u);
-                if (R32(0x80059738u) == 2u && (sint32)second < (sint32)R32(0x8005973Cu))
+                second_progress = track_section_fraction(&vehicle_track[second], vehicle_position[second]);
+                if (game_selection.mode == 2u && (sint32)second < (sint32)game_selection.player_count)
                     second_progress = 256u - second_progress;
                 progress_cache[second] = (uint16)second_progress;
             }
@@ -994,97 +681,118 @@ uint32 sub_80016C68(void)
                 continue;
         swap_pair:
             swaps += 1u;
-            R8(0x80066B1Cu + index) = (uint8)second;
-            R8(0x80066B1Du + index) = (uint8)first;
+            race_flow.order[index] = (uint8)second;
+            race_flow.order[index + 1u] = (uint8)first;
         }
     } while (swaps);
-    for (index = 0u; (sint32)index < (sint32)R32(0x80065254u); ++index)
-        R8(0x800670C4u + R8(0x80066B1Cu + index) * 952u) = (uint8)index;
-    length = R32(R32(0x800651E4u) + 60u);
-    baseline = game_800AE420(length);
-    for (index = 0u; (sint32)index < (sint32)R32(0x80065254u); ++index)
+    for (index = 0u; (sint32)index < (sint32)race_config.vehicle_count; ++index)
+    {
+        race_flow.standings[race_flow.order[index]].rank = (uint8)index;
+    }
+    length = level_info.start_section;
+    baseline = track_map_section(length);
+    for (index = 0u; (sint32)index < (sint32)race_config.vehicle_count; ++index)
     {
         uint32 mode;
         object = 0x80066D14u + index * 952u;
-        mode = R32(0x80059738u);
+        mode = game_selection.mode;
         lap = (uint32)(sint32)(sint16)R16(object + 928u);
         next_lap = lap + 1u;
         if (mode == 2u)
         {
-            if (index == 0u || (R32(0x8005973Cu) == mode && index == 1u))
+            if (index == 0u || (game_selection.player_count == mode && index == 1u))
             {
-                threshold = next_lap * R32(0x800653A4u);
-                crossed = (sint32)((uint32)(sint32)(sint16)R16(object + 92u) - baseline) < (sint32)(0u - threshold);
+                threshold = next_lap * track_world.lap_period;
+                crossed = (sint32)((uint32)(sint32)(sint16)(uint16)vehicle_track[index].progress - baseline) < (sint32)(0u - threshold);
             }
             else
             {
-                threshold = next_lap * R32(0x800653A4u);
-                crossed = (sint32)(baseline + threshold) < (sint32)(sint16)R16(object + 94u);
+                threshold = next_lap * track_world.lap_period;
+                crossed = (sint32)(baseline + threshold) < (sint32)(sint16)(uint16)vehicle_track[index].max_progress;
             }
         }
         else
         {
-            threshold = next_lap * R32(0x800653A4u);
-            crossed = (sint32)(baseline + threshold) < (sint32)(sint16)R16(object + 92u);
+            threshold = next_lap * track_world.lap_period;
+            crossed = (sint32)(baseline + threshold) < (sint32)(sint16)(uint16)vehicle_track[index].progress;
         }
         if (!crossed)
             continue;
-        if ((sint32)lap >= (sint32)(R32(0x80064BD4u) - 1u))
+        if ((sint32)lap >= (sint32)(race_config.lap_count - 1u))
         {
-            if (!R8(object + 945u))
+            if (!race_flow.standings[index].finished)
             {
-                R8(object + 945u) = 1u;
-                R16(object + 910u) = (uint16)R32(0x800BEEA4u);
+                race_flow.standings[index].finished = 1u;
+                race_flow.standings[index].finish_ticks = (uint16)race_clock.elapsed;
             }
             continue;
         }
         R16(object + 928u) = (uint16)next_lap;
-        game_800A7B6C(index, next_lap + 1u, R32(0x80064BD4u));
+        hud_set_lap(index, next_lap + 1u, race_config.lap_count);
         previous_laps = next_lap - 1u;
         sum = 0u;
         for (count = 0u; (sint32)count < (sint32)previous_laps; ++count)
+        {
             sum += R16(object + 912u + count * 2u);
-        R16(object + 912u + previous_laps * 2u) = (uint16)(R32(0x800BEEA4u) - sum);
+        }
+        R16(object + 912u + previous_laps * 2u) = (uint16)(race_clock.elapsed - sum);
     }
-    result = R8(0x800651CAu);
+    result = cheats.flags[CHEAT_FINISH];
     if (result)
     {
         result = 1u;
-        if (!R8(0x800670C5u))
+        if (!race_flow.standings[0].finished)
         {
-            uint32 elapsed = R32(0x800BEEA4u);
-            uint32 score = R16(0x80066E98u);
-            R8(0x800670C5u) = 1u;
-            R8(0x800651CAu) = 0u;
-            R16(0x800670A2u) = (uint16)elapsed;
-            R16(0x80066E98u) = (uint16)(score + 10000u);
+            uint32 elapsed = race_clock.elapsed;
+            uint32 score = (uint16)race_flow.standings[0].points;
+            race_flow.standings[0].finished = 1u;
+            cheats.flags[CHEAT_FINISH] = 0u;
+            race_flow.standings[0].finish_ticks = (uint16)elapsed;
+            race_flow.standings[0].points = (sint16)(score + 10000u);
         }
     }
     return result;
 }
 
-static void level_set_position(uint32 record, uint32 x, uint32 y, uint32 z)
+static void level_set_position(LEVEL_MODEL *record, sint32 x, sint32 y, sint32 z)
 {
-    w_u32(record + 4, x);
-    w_u32(record + 8, y);
-    w_u32(record + 12, z);
+    record->pos.x = x;
+    record->pos.y = y;
+    record->pos.z = z;
+}
+
+static MODEL_MESH level_load_model(const char *name)
+{
+    FUNCTION_MARKER(0x800162D8u, "SLUS_009.69");
+    MODEL_MESH mesh;
+    uint32 size = data_file_aligned_size(name, 1u);
+    uint32 buffer = resource_heap_alloc_guest(size);
+    draft_agent1_missing_diagnostic("LOADING %s\n", name);
+    mesh.data = psx_addr(buffer, size);
+    mesh.bytes = data_file_read(name, mesh.data, size);
+    if (mesh.bytes < sizeof(MODEL_HEADER) || xport_load_le32(mesh.data) != 0x00585350u ||
+        xport_load_le16(mesh.data + 10u) != 1u)
+        abort();
+    return mesh;
 }
 
 /* Original BD548 */
 static void level_pipe_init(void)
 {
-    uint32 index, record;
-    w_u32(0x800C8CB8, sub_800162D8(0x8008BFA0));
-    w_u32(0x800C8CD4, sub_800162D8(0x8008BFB4));
-    w_u32(0x800C8CF0, sub_800162D8(0x8008BFA0));
-    w_u32(0x800C8D0C, sub_800162D8(0x8008BFB4));
+    FUNCTION_MARKER(0x800BD548u, "GAME.BIN");
+    uint32 index;
+    LEVEL_MODEL *record;
+    level_models.pipe[0].mesh = level_load_model("ANIMS\\PIPEIN.GRR");
+    level_models.pipe[1].mesh = level_load_model("ANIMS\\PIPEOUT.GRR");
+    level_models.pipe[2].mesh = level_load_model("ANIMS\\PIPEIN.GRR");
+    level_models.pipe[3].mesh = level_load_model("ANIMS\\PIPEOUT.GRR");
     for (index = 0; index < 4; ++index)
     {
-        record = 0x800C8CB8 + index * 28;
-        w_u32(record + 24, 0);
-        w_u16(record + 16, 0);
-        w_u16(record + 18, 0);
-        w_u16(record + 20, 0);
+        record = level_models.pipe + index;
+        record->phase = 0u;
+        record->angle.vx = 0;
+        record->angle.vy = 0;
+        record->angle.vz = 0;
         if (index < 2)
             level_set_position(record, 0x027B94FC, 0x000315D8, 0x029C3680);
         else
@@ -1092,246 +800,252 @@ static void level_pipe_init(void)
     }
     for (index = 0; index < 3; ++index)
     {
-        record = 0x800C8C60 + index * 28;
-        w_u32(record, sub_800162D8(0x8008BFC8));
-        w_u16(record + 16, 0);
-        w_u16(record + 18, 0);
-        w_u16(record + 20, 0);
+        record = level_models.sail + index;
+        record->mesh = level_load_model("ANIMS\\SAIL.GRR");
+        record->angle.vx = 0;
+        record->angle.vy = 0;
+        record->angle.vz = 0;
     }
-    w_u16(0x800C8C72, 1024);
-    level_set_position(0x800C8C60, 0x02449FD8, 0x002F7FC4, 0x005CBBD8);
-    level_set_position(0x800C8C7C, 0x00CFDED8, 0x0019B3B0, 0x01F107D8);
-    level_set_position(0x800C8C98, 0x02C037B0, 0x001E81C4, 0x00BE68EC);
+    level_models.sail[0].angle.vy = 1024;
+    level_set_position(level_models.sail, 0x02449FD8, 0x002F7FC4, 0x005CBBD8);
+    level_set_position(level_models.sail + 1, 0x00CFDED8, 0x0019B3B0, 0x01F107D8);
+    level_set_position(level_models.sail + 2, 0x02C037B0, 0x001E81C4, 0x00BE68EC);
 }
 
-static void level_oscillate(uint32 base, uint32 count, uint32 angle_offset)
+static void level_oscillate(LEVEL_MODEL *models, uint32 count, uint32 rotate_z)
 {
-    uint32 index, record, phase;
+    uint32 index, phase;
+    LEVEL_MODEL *record;
+    sint16 *angle;
     sint32 delta;
     for (index = 0; index < count; ++index)
     {
-        record = base + index * 28;
-        phase = r_s32(record + 24) < 4096 ? r_u32(record + 24) + 16 : 0;
-        w_u32(record + 24, phase);
+        record = models + index;
+        phase = (sint32)record->phase < 4096 ? record->phase + 16u : 0u;
+        record->phase = phase;
         delta = draft_agent3_missing_8004388C(phase) / 512;
-        w_u16(record + angle_offset, (uint16)(r_u16(record + angle_offset) + (uint32)delta));
+        angle = rotate_z ? &record->angle.vz : &record->angle.vy;
+        *angle = (sint16)((uint32)(uint16)*angle + (uint32)delta);
     }
 }
 
 /* Original BD7B8 */
 static void level_pipe_update(void)
 {
-    uint32 index, address;
-    level_oscillate(0x800C8CB8, 4, 18);
+    FUNCTION_MARKER(0x800BD7B8u, "GAME.BIN");
+    uint32 index;
+    level_oscillate(level_models.pipe, 4, 0);
     for (index = 0; index < 3; ++index)
     {
-        address = 0x800C8C70 + index * 28;
-        w_u16(address, r_u16(address) + 24);
+        level_models.sail[index].angle.vx = (sint16)((uint32)(uint16)level_models.sail[index].angle.vx + 24u);
     }
 }
 
-static void level_draw_model(uint32 record, uint32 all_axes)
+static void level_draw_model(const LEVEL_MODEL *record, uint32 all_axes)
 {
-    uint32 model = r_u32(record), axis;
     MATRIX matrix;
-    for (axis = 0; axis < 3; ++axis)
-        w_u32(model + 16 + axis * 4, r_u32(record + 4 + axis * 4));
-    if (!sub_8003D188(model))
+    MODEL_HEADER model_header;
+    memcpy(&model_header, record->mesh.data, sizeof(model_header));
+    if (!model_visible(&record->pos, &model_header.center, model_header.radius))
         return;
     memset(&matrix, 0, sizeof(matrix));
     matrix.m[0][0] = matrix.m[1][1] = matrix.m[2][2] = 4096;
     if (all_axes)
-        RotMatrixX(r_s16(record + 16), &matrix);
-    RotMatrixY(r_s16(record + 18), &matrix);
+        RotMatrixX(record->angle.vx, &matrix);
+    RotMatrixY(record->angle.vy, &matrix);
     if (all_axes)
-        RotMatrixZ(r_s16(record + 20), &matrix);
-    sub_8003C164(&matrix);
-    sub_8003CED8(&matrix, model);
-    sub_800416E0(model);
+        RotMatrixZ(record->angle.vz, &matrix);
+    light_apply_object(&matrix);
+    geometry_set_object_view(&matrix, &record->pos);
+    model_draw_mesh(record->mesh);
 }
 
 /* Original BD88C */
 static void level_pipe_draw(void)
 {
+    FUNCTION_MARKER(0x800BD88Cu, "GAME.BIN");
     uint32 index;
     for (index = 0; index < 4; ++index)
-        level_draw_model(0x800C8CB8 + index * 28, 0);
-    for (index = 0; index < 3; ++index)
-        level_draw_model(0x800C8C60 + index * 28, 1);
-}
-
-/* Original BE730 compares eight bytes including the empty sentinel */
-static uint32 level_texture_find(uint32 name)
-{
-    uint32 texture = r_u32(0x800654F4);
-    for (;;)
     {
-        if (!memcmp(psx_addr(texture, 8), psx_addr(name, 8), 8))
-            return texture;
-        if (!r_u8(texture))
-            break;
-        texture += 26;
+        level_draw_model(level_models.pipe + index, 0);
     }
-    draft_agent1_missing_diagnostic((const char *)psx_addr(0x8008C03C, 1), (const char *)psx_addr(name, 1));
-    return 0;
+    for (index = 0; index < 3; ++index)
+    {
+        level_draw_model(level_models.sail + index, 1);
+    }
 }
 
-/* Original BDAEC with the formatted filename on the native stack */
+
+
+static LEVEL_WATER water[2];
+
+void level_reset_water(void)
+{
+    memset(water, 0, sizeof(water));
+    water[1].x = 32u;
+}
+
 static void level_texture_init(void)
 {
-    uint32 texture = level_texture_find(0x8008C000), page = r_u16(texture + 8);
-    uint32 x = ((page << 6) & 1023) + (r_u8(texture + 24) >> 2);
-    uint32 y = ((page << 4) & 256) + ((page >> 2) & 512) + r_u8(texture + 25);
-    uint32 index, record, size, image;
-    char path[64];
-    PSX_RECT rectangle;
+    FUNCTION_MARKER(0x800BDAECu, "GAME.BIN");
+    static const char *const paths[2] = {"ANIMS\\WATRF1.TIM", "ANIMS\\WATRF2.TIM"};
+    const TEXTURE_RECORD *texture = texture_find("animtex");
+    uint32 page, x, y, index;
+    if (!texture)
+        return;
+    page = texture->tpage;
+    x = ((page << 6) & 1023u) + (texture->u >> 2);
+    y = ((page << 4) & 256u) + ((page >> 2) & 512u) + texture->v;
     for (index = 0; index < 2; ++index)
     {
-        record = 0x800BFBF8 + index * 60;
-        snprintf(path, sizeof(path), (const char *)psx_addr(0x8008C008, 1), (const char *)psx_addr(r_u32(record), 1));
-        size = sub_800423EC(path, 1);
-        image = sub_80042544(size);
-        sub_8004225C(path, image, size);
-        w_u32(record + 20, r_u32(record + 20) + x);
-        w_u32(record + 24, r_u32(record + 24) + y);
-        rectangle.x = (sint16)r_u32(record + 20);
-        rectangle.y = (sint16)r_u32(record + 24);
-        rectangle.w = (sint16)(r_s32(record + 12) / 4);
-        rectangle.h = (sint16)r_u32(record + 16);
-        LoadImagePSX(&rectangle, (uint32 *)psx_addr(image + 64, 1));
-        DrawSync(0);
-        sub_8004261C(image);
+        PSX_RECT rectangle;
+        LEVEL_WATER *layer = &water[index];
+        layer->x += x;
+        layer->y += y;
+        rectangle.x = (sint16)layer->x;
+        rectangle.y = (sint16)layer->y;
+        rectangle.w = 32;
+        rectangle.h = 64;
+        texture_upload_4bit_tim(paths[index], &rectangle);
     }
 }
 
-/* Original BDC58 computes an unused local rectangle without issuing a transfer */
 static void level_texture_update(void)
 {
-    uint32 index, record;
+    FUNCTION_MARKER(0x800BDC58u, "GAME.BIN");
+    uint32 index;
     for (index = 0; index < 2; ++index)
     {
-        record = 0x800BFBF8 + index * 60;
-        w_u32(record + 44, r_u32(record + 44) + 1);
-        if (r_u32(record + 44) != r_u32(record + 40))
+        LEVEL_WATER *layer = &water[index];
+        if (++layer->ticks != 5u)
             continue;
-        w_u32(record + 44, 0);
-        w_u32(record + 48, r_s32(record + 48) < r_s32(record + 36) ? r_u32(record + 48) + 1 : 0);
-        (void)r_u32(record + 52);
-        (void)r_u32(record + 56);
-        (void)r_u32(record + 28);
-        (void)r_u32(record + 32);
+        layer->ticks = 0u;
+        layer->frame = (sint32)layer->frame < 4 ? layer->frame + 1u : 0u;
     }
 }
 
-/* Original BDE40 */
-static uint32 level_visible(uint32 position)
+static uint32 level_visible(const VECTOR *position)
 {
-    VECTOR input, output;
-    uint32 axis;
+    FUNCTION_MARKER(0x800BDE40u, "GAME.BIN");
+    VECTOR input = {0}, output;
     sint32 depth, x, y, product;
-    for (axis = 0; axis < 3; ++axis)
-    {
-        sint32 value = (sint32)((uint32)(r_s32(position + axis * 4) >> 8) - r_u32(0x80081BB8 + axis * 4));
-        if (axis == 0)
-            input.vx = value;
-        else if (axis == 1)
-            input.vy = value;
-        else
-            input.vz = value;
-    }
-    ApplyMatrixLV((MATRIX *)psx_addr(0x80081BA4, sizeof(MATRIX)), &input, &output);
+    input.vx = (sint32)((uint32)(position->vx >> 8) - (uint32)geometry.view_rot.t[0]);
+    input.vy = (sint32)((uint32)(position->vy >> 8) - (uint32)geometry.view_rot.t[1]);
+    input.vz = (sint32)((uint32)(position->vz >> 8) - (uint32)geometry.view_rot.t[2]);
+    ApplyMatrixLV(&geometry.view_rot, &input, &output);
     depth = output.vz;
-    if (depth <= 0 || depth >= (r_s32(0x8006514C) >> (r_u32(0x80065170) & 31)))
+    if (depth <= 0 || depth >= ((sint32)projection_state.far_clip >> (projection_state.coordinate_shift & 31)))
         return 0;
-    x = (sint32)((uint32)output.vx * (uint32)(sint32)r_s16(0x80065550));
-    product = (sint32)((uint32)depth * (uint32)(sint32)r_s16(0x80065554));
+    x = (sint32)((uint32)output.vx * (uint32)(sint32)projection_state.clip_normal[0][0]);
+    product = (sint32)((uint32)depth * (uint32)(sint32)projection_state.clip_normal[0][2]);
     if ((sint32)((uint32)x + (uint32)product) >= 0 || (sint32)((uint32)(0 - (uint32)x) + (uint32)product) >= 0)
         return 0;
-    y = (sint32)((uint32)output.vy * (uint32)(sint32)r_s16(0x80065562));
-    product = (sint32)((uint32)depth * (uint32)(sint32)r_s16(0x80065564));
+    y = (sint32)((uint32)output.vy * (uint32)(sint32)projection_state.clip_normal[1][1]);
+    product = (sint32)((uint32)depth * (uint32)(sint32)projection_state.clip_normal[1][2]);
     if ((sint32)((uint32)y + (uint32)product) >= 0)
         return 0;
     return ((0 - (uint32)y) + (uint32)product) >> 31;
 }
 
-extern uint32 game_800A8848(uint32 template_address, const VECTOR *position, const SVECTOR *velocity, const SVECTOR *acceleration, uint32 flags);
 
 /* Original BDF88 advances the CRT RNG even on frames without particles */
 static void level_particles(void)
 {
-    SVECTOR velocity = {0}, acceleration;
+    FUNCTION_MARKER(0x800BDF88u, "GAME.BIN");
+    static const VECTOR sources[9] = {
+        {18112000, -64000, 3520000, 0},
+        {7873300, 654800, -4191600, 0},
+        {16832000, -64000, -4608000, 0},
+        {10432000, 640000, -11648000, 0},
+        {32814000, -390000, -9508000, 0},
+        {34880000, -704000, -9280000, 0},
+        {35584000, 448000, 66048000, 0},
+        {24960000, 1312000, 67200000, 0},
+        {8448000, 352000, 47360000, 0},
+    };
+    static const SVECTOR acceleration = {0};
+    SVECTOR velocity = {0};
     sint32 random = (sint32)randPSX();
     uint32 index;
     velocity.vy = (sint16)(random % 400 + 1000);
-    memcpy(&acceleration, psx_addr(0x8008C014, 8), 8);
-    if ((r_u32(0x80064A30) & 7) >= 3)
+    if ((race_clock.tick & 7) >= 3)
         return;
     for (index = 0; index < 9; ++index)
     {
-        uint32 position = 0x800BFC90 + index * 12;
+        const VECTOR *position = &sources[index];
         if (level_visible(position))
-            game_800A8848(0x800BFC70, (const VECTOR *)psx_addr(position, 12), &velocity, &acceleration, 60);
+            effect_spawn_sprite(race_effects.frames.level_smoke, position, &velocity, &acceleration, 60);
     }
 }
 
 /* Original BE0E4 */
 static void level_crane_init(void)
 {
-    uint32 index, record, axis;
-    for (index = 0; index < 3; ++index)
-        w_u32(0x800C8BD0 + index * 28, sub_800162D8(0x8008C01C));
+    FUNCTION_MARKER(0x800BE0E4u, "GAME.BIN");
+    uint32 index;
+    LEVEL_MODEL *record;
     for (index = 0; index < 3; ++index)
     {
-        record = 0x800C8BD0 + index * 28;
-        w_u32(record + 24, 0);
-        w_u16(record + 16, 0);
-        w_u16(record + 18, (sint32)randPSX() % 1024 + 2048);
-        w_u16(record + 20, 0);
-        for (axis = 0; axis < 3; ++axis)
-            w_u32(record + 4 + axis * 4, r_u32(0x800BFD24 + index * 12 + axis * 4));
+        level_models.crane[index].mesh = level_load_model("ANIMS\\CRANE.GRR");
     }
-    for (index = 0; index < 2; ++index)
-        w_u32(0x800C8C28 + index * 28, sub_800162D8(0x8008C02C));
+    for (index = 0; index < 3; ++index)
+    {
+        record = level_models.crane + index;
+        record->phase = 0u;
+        record->angle.vx = 0;
+        record->angle.vy = (sint16)((sint32)randPSX() % 1024 + 2048);
+        record->angle.vz = 0;
+        record->pos.x = crane_pos[index].x;
+        record->pos.y = crane_pos[index].y;
+        record->pos.z = crane_pos[index].z;
+    }
     for (index = 0; index < 2; ++index)
     {
-        record = 0x800C8C28 + index * 28;
-        w_u32(record + 24, 0);
-        w_u16(record + 16, 0);
-        w_u16(record + 18, 0);
-        w_u16(record + 20, 0);
-        for (axis = 0; axis < 3; ++axis)
-            w_u32(record + 4 + axis * 4, r_u32(0x800BFCFC + index * 12 + axis * 4));
+        level_models.lift[index].mesh = level_load_model("ANIMS\\LIFT.GRR");
     }
-    w_u16(0x800C8C3A, 2000);
-    w_u16(0x800C8C56, 2600);
+    for (index = 0; index < 2; ++index)
+    {
+        record = level_models.lift + index;
+        record->phase = 0u;
+        record->angle.vx = 0;
+        record->angle.vy = 0;
+        record->angle.vz = 0;
+        record->pos.x = lift_pos[index].x;
+        record->pos.y = lift_pos[index].y;
+        record->pos.z = lift_pos[index].z;
+    }
+    level_models.lift[0].angle.vy = 2000;
+    level_models.lift[1].angle.vy = 2600;
 }
 
 /* Original BE2E4 */
 static void level_crane_update(void)
 {
-    level_oscillate(0x800C8BD0, 3, 18);
-    level_oscillate(0x800C8C28, 2, 20);
+    FUNCTION_MARKER(0x800BE2E4u, "GAME.BIN");
+    level_oscillate(level_models.crane, 3, 0);
+    level_oscillate(level_models.lift, 2, 1);
 }
 
 /* Original BE40C */
 static void level_crane_draw(void)
 {
-    uint32 player = r_u32(0x8005973C) == 2 ? r_u32(0x80065128) : 0, index;
-    sint32 progress = r_s16(0x80066D6E + player * 952), low, high;
+    FUNCTION_MARKER(0x800BE40Cu, "GAME.BIN");
+    uint32 player = game_selection.player_count == 2 ? frame_state.buffer_index : 0, index;
+    sint32 progress = (sint16)vehicle_track[player].next_section, low, high;
     for (index = 0; index < 3; ++index)
     {
-        low = r_s32(0x800BFD48 + index * 8);
-        high = r_s32(0x800BFD4C + index * 8);
+        low = crane_visibility[index].start;
+        high = crane_visibility[index].end;
         if (progress < low && high < progress)
             continue;
-        level_draw_model(0x800C8BD0 + index * 28, 0);
+        level_draw_model(level_models.crane + index, 0);
     }
     for (index = 0; index < 2; ++index)
     {
-        low = r_s32(0x800BFD14 + index * 8);
-        high = r_s32(0x800BFD18 + index * 8);
+        low = lift_visibility[index].start;
+        high = lift_visibility[index].end;
         if (progress < low || high < progress)
             continue;
-        level_draw_model(0x800C8C28 + index * 28, 1);
+        level_draw_model(level_models.lift + index, 1);
     }
 }

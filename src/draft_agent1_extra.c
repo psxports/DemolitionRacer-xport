@@ -3,37 +3,29 @@
 /* Unverified draft translated from the full original pseudocode */
 /* TODO: Review arithmetic widths and decompiler paths before integration */
 /* Native C locals replace original compiler spill slots */
-/* TODO: External helper interfaces below remain provisional */
-sint32 draft_agent1_missing_8003367C(sint32 x, sint32 y, sint32 coordinate);
-void draft_agent1_missing_80035308(uint32 table, uint32 parameter, uint32 coordinates, uint32 output);
 
-#define D1_U8(address) (*(uint8 *)psx_addr((uint32)(address), 1u))
-#define D1_U16(address) (*(uint16 *)psx_addr((uint32)(address), 2u))
-#define D1_S16(address) (*(sint16 *)psx_addr((uint32)(address), 2u))
-#define D1_U32(address) (*(uint32 *)psx_addr((uint32)(address), 4u))
-
-sint32 sub_8003132C(uint32 object, uint32 flags)
+sint32 vehicle_update_materials(uint32 player, uint32 flags)
 {
+    FUNCTION_MARKER(0x8003132Cu, "SLUS_009.69");
+    const VEHICLE_MODELS *models = &vehicle_models[player];
+    const VEHICLE_DAMAGE *damage = &vehicle_damage[player];
+    const VEHICLE_APPEARANCE *appearance = &vehicle_appearance[player];
     sint32 v4;
     sint8 v5;
-    sint32 v6;
-    uint32 v7;
-    uint32 v8;
-    uint32 v9;
     sint32 v10;
     sint8 v11;
-    uint32 v12;
-    uint32 v13;
+    SVECTOR *vertices;
+    const MODEL_HEADER *header;
     sint32 v14;
     sint32 v15;
-    uint32 v16;
-    uint32 v17;
+    const uint8 *descriptor;
+    uint8 *packet;
     sint32 v18;
     sint32 v19;
-    uint32 v20;
+    uint8 *next_ft3;
     sint32 v21;
     uint32 v22;
-    uint32 v23;
+    uint8 *ft3;
     uint32 v24;
     sint32 v25;
     sint32 v26;
@@ -102,7 +94,7 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
     sint8 v89;
     sint32 v90;
     sint32 v91;
-    uint32 v92;
+    uint8 *ft4;
     uint32 v93;
     sint32 v94;
     sint32 v95;
@@ -188,10 +180,10 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
     sint8 v175;
     sint8 v176;
     sint8 v177;
-    uint32 v178;
+    uint8 *next_gt3;
     sint32 v179;
     uint32 v180;
-    uint32 v181;
+    uint8 *gt3;
     uint32 v182;
     sint32 v183;
     sint32 v184;
@@ -258,7 +250,7 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
     sint8 v245;
     sint8 v246;
     sint32 v247;
-    uint32 v248;
+    uint8 *gt4;
     uint32 v249;
     sint32 v250;
     sint32 v251;
@@ -345,99 +337,93 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
     sint8 v332;
     sint8 v333;
     sint32 result;
-    uint32 v336;
+    uint8 *mesh;
     sint16 v337;
-    sint32 v338;
-    sint32 v339;
+    sint32 bank;
+    sint32 part_index;
     sint16 v340;
     sint16 v341;
     sint16 v342;
 
-    uint32 v377;
-    uint32 v378;
+    uint8 *next_ft4;
+    uint8 *next_gt4;
 
-    v339 = 0;
-    v337 = D1_U16(0x8007A32Eu);
-    v4 = ((D1_U8(object + 937) + D1_U32(0x80064C74u)) << 6) | (((sint32)D1_U32(0x80064C70u)) >> 4) & 0x3F;
+    part_index = 0;
+    v337 = (sint16)vehicle_damage_materials.chassis;
+    v4 = ((vehicle_motion[player].owner + vehicle_palette_origin.y) << 6) | (((sint32)vehicle_palette_origin.x) >> 4) & 0x3F;
     do
     {
-        if (((flags >> v339) & 1) == 0)
+        if (((flags >> part_index) & 1) == 0)
             goto LABEL_455;
-        if (v339)
+        if (part_index)
         {
-            if (v339 == 1)
+            if (part_index == 1)
             {
-                v336 = D1_U32(object + 32);
+                mesh = models->panel[0].data;
             }
-            else if (v339 == 2)
+            else if (part_index == 2)
             {
-                v336 = D1_U32(object + 36);
+                mesh = models->panel[1].data;
             }
             else
             {
-                v336 = D1_U32(object + 28);
-                if (((sint32)D1_U32(0x80064C14u)) >= D1_U8(object + 937) && D1_U32(object + 28) == D1_U32(object + 24))
+                mesh = models->base.data;
+                if (((sint32)race_config.last_local_player) >= vehicle_motion[player].owner && models->base.data == models->current.data)
                     goto LABEL_455;
             }
         }
         else
         {
-            v336 = D1_U32(object + 24);
-            if (((sint32)D1_U32(0x80064C14u)) < D1_U8(object + 937) && D1_U32(object + 24) == D1_U32(object + 28))
+            mesh = models->current.data;
+            if (((sint32)race_config.last_local_player) < vehicle_motion[player].owner && models->current.data == models->base.data)
                 goto LABEL_455;
         }
-        if (v336)
+        if (mesh)
         {
             v5 = 0;
-            if (D1_S16(object + 74) > 0 && (!v339 || v339 == 3))
+            if ((sint16)appearance->tpage > 0 && (!part_index || part_index == 3))
             {
-                if (((sint32)D1_U32(0x80064C14u)) >= D1_U8(object + 937))
+                if (((sint32)race_config.last_local_player) >= vehicle_motion[player].owner)
                 {
                     if ((flags & 0x20) != 0)
                         v5 = 8;
                     goto LABEL_33;
                 }
-                if (v339 == 3)
+                if (part_index == 3)
                 {
                     if ((flags & 0x20) != 0)
                         v5 = 32;
                     goto LABEL_33;
                 }
-                if (D1_U8(object + 82))
+                if (appearance->detailed)
                 {
-                    v6 = 0;
-                    if (((sint32)D1_U32(0x80064CB8u)) > 0)
+                    uint32 slot;
+                    const VEHICLE_APPEARANCE *previous;
+                    for (slot = 0u; slot < vehicle_detail_pool.count; ++slot)
                     {
-                        v7 = 0x80073C3Cu;
-                        do
-                        {
-                            if (D1_U32(v7) == v336)
-                                break;
-                            ++v6;
-                            v7 += 4u;
-                        } while (v6 < ((sint32)D1_U32(0x80064CB8u)));
+                        if (vehicle_detail_pool.detailed[slot].data == mesh)
+                            break;
                     }
-                    v8 = 0x8007A3F8u + 4u * (uint32)v6;
-                    v9 = D1_U32(v8);
-                    if (D1_U32(v8))
+                    previous = vehicle_detail_pool.previous[slot];
+                    if (previous)
                     {
-                        if (v9 == object)
+                        if (previous == appearance)
                             goto LABEL_33;
-                        v340 = D1_U16(v9 + 74u);
-                        v341 = D1_U16(v9 + 76u);
+                        v340 = previous->tpage;
+                        v341 = previous->u;
                         v5 = 64;
-                        v342 = D1_U16(v9 + 78u);
+                        v342 = previous->v;
                     }
                     else
                     {
                         v5 = 16;
                     }
-                    D1_U32(v8) = object;
+                    vehicle_detail_pool.previous[slot] = appearance;
                 }
             }
         LABEL_33:
-            v10 = v339;
-            if (!v339 && (flags & 0x10) != 0)
+            v10 = part_index;
+            if (!part_index && (flags & 0x10) != 0)
             {
                 v5 |= 1u;
                 v10 = 0;
@@ -445,79 +431,82 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
             if (v10 == 3 && (flags & 0x10) != 0)
                 v5 |= 0x80u;
             v11 = v5 | 4;
-            v12 = v336 + D1_U32(v336 + 44);
+            header = (const MODEL_HEADER *)mesh;
+            vertices = (SVECTOR *)(mesh + header->vertices_offset);
             if ((v11 & 1) != 0)
             {
-                v13 = v336 + D1_U32(v336 + 44);
-
-                if (((sint32)D1_U32(0x80064C14u)) < D1_U8(object + 937))
+                if (((sint32)race_config.last_local_player) < vehicle_motion[player].owner)
                 {
-                    draft_agent1_missing_80035308(0x8007A690u, D1_U32(0x800650B8u), v13, object + 338);
+                    vehicle_deform_model(1u, vertices, damage->region);
                 }
                 else
                 {
-                    draft_agent1_missing_80035308(0x8007A438u, D1_U32(0x800650B4u), v13, object + 338);
+                    vehicle_deform_model(0u, vertices, damage->region);
                 }
             }
-            v338 = 0;
+            bank = 0;
             /* Cached UV origins are consumed only by the reuse branch */
             if ((v11 & 0x40) != 0)
                 v14 = v341;
             while (1)
             {
-                v15 = v338;
-                v16 = (v336 + D1_U32(v336 + 48));
-                v17 = v336 + D1_U32(4 * v338 + v336 + 52);
-                if (D1_U8(v16 + 3u))
+                v15 = bank;
+                descriptor = mesh + header->groups_offset;
+                packet = mesh + header->packet_offset[bank];
+                if (descriptor[3])
                     break;
             LABEL_454:
-                v338 = v15 + 1;
+                bank = v15 + 1;
                 if (v15 + 1 >= 2)
                     goto LABEL_455;
             }
             while (1)
             {
-                v18 = D1_U8(v16 + 2u);
-                v19 = D1_S16(v16);
-                v16 += 4u;
+                v18 = descriptor[2];
+                v19 = (sint16)xport_load_le16(descriptor);
+                descriptor += 4u;
                 if (v18 == 1)
                     break;
                 if (v18 < 2)
                 {
-                    v20 = v17;
+                    next_ft3 = packet;
                     v21 = 0;
                     if (v19 > 0)
                     {
                         if ((v11 & 0x40) != 0)
                             v22 = v342;
-                        v23 = v17 + 14;
+                        ft3 = packet;
                         while (2)
                         {
-                            v24 = D1_U16(v23 + 8);
+                            v24 = xport_load_le16(ft3 + 22u);
                             v25 = v11 & 0x40;
-                            if (v24 < (uint16)D1_U16(0x8007A324u + 2u * (uint32)(0)))
+                            if (v24 < vehicle_damage_materials.page[0])
                                 goto LABEL_129;
                             v25 = v11 & 0x40;
-                            if ((uint16)D1_U16(0x8007A32Cu) < v24)
+                            if (vehicle_damage_materials.page[DAMAGE_LOW_DETAIL_PAGE] < v24)
                                 goto LABEL_129;
                             v26 = v11 & 0xA0;
                             if ((v11 & 0x19) != 0)
                             {
-                                v27 = (D1_U8(v23 - 1) + D1_U8(v23 + 7) + D1_U8(v23 + 15)) / 3;
-                                v28 = (D1_U8(v23 - 2) + D1_U8(v23 + 6) + D1_U8(v23 + 14)) / 3;
+                                v27 = (ft3[13] + ft3[21] + ft3[29]) / 3;
+                                v28 = (ft3[12] + ft3[20] + ft3[28]) / 3;
                                 if ((v11 & 1) != 0)
                                 {
-                                    D1_U16(v23 + 8) = D1_U16(0x8007A324u + 2u * (uint32)(D1_U8(object + draft_agent1_missing_8003367C(v28, v27, D1_S16(v12 + 8 * D1_S16(v16))) + 364)));
+                                    sint32 region = damage_find_region(v28, v27, vertices[xport_load_le16(descriptor)].vx);
+                                    if ((uint32)region < DAMAGE_UV_REGION_COUNT)
+                                    {
+                                        xport_store_le16(ft3 + 22u, (uint16)(vehicle_damage_materials.page[damage->stage[region]]));
+                                    }
                                 }
                                 if ((v11 & 0x18) != 0 && v28 < 64)
                                 {
                                     v26 = v11 & 0xA0;
                                     if ((uint32)(v27 - 33) < 0x3F)
                                     {
-                                        v29 = D1_U16(object + 76);
-                                        v30 = D1_U16(object + 78);
-                                        v31 = 3 * D1_U8(v23 - 2);
-                                        D1_U16(v23 + 8) = D1_U16(object + 74);
+                                        v29 = appearance->u;
+                                        v30 = appearance->v;
+                                        v31 = 3 * ft3[12];
+                                        xport_store_le16(ft3 + 22u, (uint16)(appearance->tpage));
                                         v32 = v31 / 4;
                                         v33 = v31 / 4 < 0;
                                         v34 = v31 / 4 < 48;
@@ -531,8 +520,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                             if (v34)
                                                 v35 = v32;
                                         }
-                                        v36 = D1_U8(v23 + 6);
-                                        D1_U8(v23 - 2) = v35 + v29;
+                                        v36 = ft3[20];
+                                        ft3[12] = v35 + v29;
                                         v37 = 3 * v36;
                                         v38 = v37 >> 2;
                                         if (v37 < 0)
@@ -547,8 +536,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                             if (v38 < 48)
                                                 v39 = v38;
                                         }
-                                        v40 = D1_U8(v23 + 14);
-                                        D1_U8(v23 + 6) = v39 + v29;
+                                        v40 = ft3[28];
+                                        ft3[20] = v39 + v29;
                                         v41 = 3 * v40;
                                         v42 = v41 >> 2;
                                         if (v41 < 0)
@@ -563,8 +552,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                             if (v42 < 48)
                                                 v43 = v42;
                                         }
-                                        v44 = D1_U8(v23 - 1);
-                                        D1_U8(v23 + 14) = v43 + v29;
+                                        v44 = ft3[13];
+                                        ft3[28] = v43 + v29;
                                         v45 = 3 * (v44 - 32);
                                         v46 = v45 >> 2;
                                         if (v45 < 0)
@@ -579,8 +568,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                             if (v46 < 48)
                                                 v47 = v46;
                                         }
-                                        v48 = D1_U8(v23 + 7);
-                                        D1_U8(v23 - 1) = v47 + v30;
+                                        v48 = ft3[21];
+                                        ft3[13] = v47 + v30;
                                         v49 = 3 * (v48 - 32);
                                         v50 = v49 >> 2;
                                         if (v49 < 0)
@@ -595,8 +584,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                             if (v50 < 48)
                                                 v51 = v50;
                                         }
-                                        v52 = D1_U8(v23 + 15);
-                                        D1_U8(v23 + 7) = v51 + v30;
+                                        v52 = ft3[29];
+                                        ft3[21] = v51 + v30;
                                         v53 = 3 * (v52 - 32);
                                         v54 = v53 >> 2;
                                         if (v53 < 0)
@@ -611,7 +600,7 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                             if (v54 < 48)
                                                 v55 = v54;
                                         }
-                                        D1_U8(v23 + 15) = v55 + v30;
+                                        ft3[29] = v55 + v30;
                                         goto LABEL_96;
                                     }
                                 }
@@ -625,34 +614,38 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                             v25 = v11 & 0x40;
                             if (!v33)
                             {
-                                v56 = ((sint8)(D1_U8(v23 - 1) + D1_U8(v23 + 7) + D1_U8(v23 + 15)) / 3) & 0x7F;
-                                v57 = ((D1_U8(v23 - 2) + D1_U8(v23 + 6) + D1_U8(v23 + 14)) / 3) & 0x3F;
+                                v56 = ((sint8)(ft3[13] + ft3[21] + ft3[29]) / 3) & 0x7F;
+                                v57 = ((ft3[12] + ft3[20] + ft3[28]) / 3) & 0x3F;
                                 if ((v11 & 0x80) != 0)
                                 {
-                                    v58 = D1_U8(object + draft_agent1_missing_8003367C(2 * v57, 2 * v56, D1_S16(v12 + 8 * D1_S16(v16))) + 364);
-                                    v59 = D1_U8(v23 + 6);
-                                    v60 = D1_U8(v23 + 14);
-                                    v61 = (v58 & 1) << 6;
-                                    D1_U8(v23 - 2) = (D1_U8(v23 - 2) & 0x3F) + v61;
-                                    v62 = D1_U8(v23 - 1);
-                                    D1_U8(v23 + 6) = (v59 & 0x3F) + v61;
-                                    v63 = D1_U8(v23 + 7);
-                                    D1_U8(v23 + 14) = (v60 & 0x3F) + v61;
-                                    v64 = (v58 & 2) << 6;
-                                    v65 = (D1_U8(v23 + 15) & 0x7F) + v64;
-                                    D1_U8(v23 - 1) = (v62 & 0x7F) + v64;
-                                    D1_U8(v23 + 7) = (v63 & 0x7F) + v64;
-                                    D1_U8(v23 + 15) = v65;
+                                    sint32 region = damage_find_region(2 * v57, 2 * v56, vertices[xport_load_le16(descriptor)].vx);
+                                    if ((uint32)region < DAMAGE_UV_REGION_COUNT)
+                                    {
+                                        v58 = damage->stage[region];
+                                        v59 = ft3[20];
+                                        v60 = ft3[28];
+                                        v61 = (v58 & 1) << 6;
+                                        ft3[12] = (ft3[12] & 0x3F) + v61;
+                                        v62 = ft3[13];
+                                        ft3[20] = (v59 & 0x3F) + v61;
+                                        v63 = ft3[21];
+                                        ft3[28] = (v60 & 0x3F) + v61;
+                                        v64 = (v58 & 2) << 6;
+                                        v65 = (ft3[29] & 0x7F) + v64;
+                                        ft3[13] = (v62 & 0x7F) + v64;
+                                        ft3[21] = (v63 & 0x7F) + v64;
+                                        ft3[29] = v65;
+                                    }
                                 }
                                 if ((v11 & 0x20) == 0 || v57 >= 32)
                                     goto LABEL_128;
                                 v25 = v11 & 0x40;
                                 if ((uint32)(v56 - 17) < 0x1F)
                                 {
-                                    v66 = D1_S16(object + 76);
-                                    v67 = D1_S16(object + 78) - 24;
-                                    v68 = ((3 * (D1_U8(v23 - 2) & 0x3F)) >> 1) + v66;
-                                    D1_U16(v23 + 8) = D1_U16(object + 74);
+                                    v66 = (sint16)appearance->u;
+                                    v67 = (sint16)appearance->v - 24;
+                                    v68 = ((3 * (ft3[12] & 0x3F)) >> 1) + v66;
+                                    xport_store_le16(ft3 + 22u, (uint16)(appearance->tpage));
                                     if (v68 < 0)
                                     {
                                         v69 = 0;
@@ -663,8 +656,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v68 < 256)
                                             v69 = v68;
                                     }
-                                    v70 = ((3 * (D1_U8(v23 + 6) & 0x3F)) >> 1) + v66;
-                                    D1_U8(v23 - 2) = v69;
+                                    v70 = ((3 * (ft3[20] & 0x3F)) >> 1) + v66;
+                                    ft3[12] = v69;
                                     if (v70 < 0)
                                     {
                                         v71 = 0;
@@ -675,8 +668,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v70 < 256)
                                             v71 = v70;
                                     }
-                                    v72 = ((3 * (D1_U8(v23 + 14) & 0x3F)) >> 1) + v66;
-                                    D1_U8(v23 + 6) = v71;
+                                    v72 = ((3 * (ft3[28] & 0x3F)) >> 1) + v66;
+                                    ft3[20] = v71;
                                     if (v72 < 0)
                                     {
                                         v73 = 0;
@@ -687,8 +680,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v72 < 256)
                                             v73 = v72;
                                     }
-                                    v74 = ((3 * (D1_U8(v23 - 1) & 0x7F)) >> 1) + v67;
-                                    D1_U8(v23 + 14) = v73;
+                                    v74 = ((3 * (ft3[13] & 0x7F)) >> 1) + v67;
+                                    ft3[28] = v73;
                                     if (v74 < 0)
                                     {
                                         v75 = 0;
@@ -699,8 +692,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v74 < 256)
                                             v75 = v74;
                                     }
-                                    v76 = ((3 * (D1_U8(v23 + 7) & 0x7F)) >> 1) + v67;
-                                    D1_U8(v23 - 1) = v75;
+                                    v76 = ((3 * (ft3[21] & 0x7F)) >> 1) + v67;
+                                    ft3[13] = v75;
                                     if (v76 < 0)
                                     {
                                         v77 = 0;
@@ -711,8 +704,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v76 < 256)
                                             v77 = v76;
                                     }
-                                    v78 = ((3 * (D1_U8(v23 + 15) & 0x7F)) >> 1) + v67;
-                                    D1_U8(v23 + 7) = v77;
+                                    v78 = ((3 * (ft3[29] & 0x7F)) >> 1) + v67;
+                                    ft3[21] = v77;
                                     if (v78 < 0)
                                     {
                                         v79 = 0;
@@ -723,7 +716,7 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v78 < 256)
                                             v79 = v78;
                                     }
-                                    D1_U8(v23 + 15) = v79;
+                                    ft3[29] = v79;
                                 LABEL_128:
                                     v25 = v11 & 0x40;
                                 }
@@ -734,92 +727,96 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                             if (v33)
                                 goto LABEL_135;
                             v80 = v11 & 4;
-                            if (D1_U16(v23 + 8) != v340)
+                            if (xport_load_le16(ft3 + 22u) != v340)
                                 goto LABEL_135;
-                            if ((uint32)((D1_U8(v23 - 2) + D1_U8(v23 + 6) + D1_U8(v23 + 14)) / 3 - v14 - 1) >= 0x2F)
+                            if ((uint32)((ft3[12] + ft3[20] + ft3[28]) / 3 - v14 - 1) >= 0x2F)
                                 goto LABEL_134;
                             v80 = v11 & 4;
-                            if ((uint32)((D1_U8(v23 - 1) + D1_U8(v23 + 7) + D1_U8(v23 + 15)) / 3 - v22 - 1) < 0x2F)
+                            if ((uint32)((ft3[13] + ft3[21] + ft3[29]) / 3 - v22 - 1) < 0x2F)
                             {
-                                v81 = D1_U16(object + 76);
-                                v82 = D1_U16(object + 78);
-                                v83 = D1_U16(object + 74);
-                                v84 = D1_U8(v23 - 2);
-                                v85 = D1_U8(v23 + 6);
-                                v86 = D1_U8(v23 + 14);
-                                v87 = D1_U8(v23 - 1);
-                                v88 = D1_U8(v23 + 7);
-                                v89 = D1_U8(v23 + 15);
-                                D1_U16(v23) = v4;
-                                D1_U16(v23 + 8) = v83;
-                                D1_U8(v23 - 2) = v84 + v81 - v14;
-                                D1_U8(v23 + 6) = v85 + v81 - v14;
-                                D1_U8(v23 + 14) = v86 + v81 - v14;
-                                D1_U8(v23 - 1) = v87 + v82 - v22;
-                                D1_U8(v23 + 7) = v88 + v82 - v22;
-                                D1_U8(v23 + 15) = v89 + v82 - v22;
+                                v81 = appearance->u;
+                                v82 = appearance->v;
+                                v83 = appearance->tpage;
+                                v84 = ft3[12];
+                                v85 = ft3[20];
+                                v86 = ft3[28];
+                                v87 = ft3[13];
+                                v88 = ft3[21];
+                                v89 = ft3[29];
+                                xport_store_le16(ft3 + 14u, (uint16)(v4));
+                                xport_store_le16(ft3 + 22u, (uint16)(v83));
+                                ft3[12] = v84 + v81 - v14;
+                                ft3[20] = v85 + v81 - v14;
+                                ft3[28] = v86 + v81 - v14;
+                                ft3[13] = v87 + v82 - v22;
+                                ft3[21] = v88 + v82 - v22;
+                                ft3[29] = v89 + v82 - v22;
                             LABEL_134:
                                 v80 = v11 & 4;
                             }
                         LABEL_135:
                             if (v80)
                             {
-                                if (D1_U16(v23 + 8) != v337)
-                                    D1_U16(v23) = v4;
+                                if (xport_load_le16(ft3 + 22u) != v337)
+                                    xport_store_le16(ft3 + 14u, (uint16)(v4));
                             }
-                            v23 += 32;
+                            ft3 += 32;
                             ++v21;
-                            v20 += 32;
+                            next_ft3 += 32;
                             if (v21 >= v19)
                                 break;
                             continue;
                         }
                     }
-                    v17 = v20;
+                    packet = next_ft3;
                     v90 = 20 * v19;
                     goto LABEL_451;
                 }
                 if (v18 == 2)
                 {
-                    v178 = v17;
+                    next_gt3 = packet;
                     v179 = 0;
                     if (v19 <= 0)
                     {
                     LABEL_339:
-                        v17 = v178;
+                        packet = next_gt3;
                         v90 = 44 * v19;
                         goto LABEL_451;
                     }
                     if ((v11 & 0x40) != 0)
                         v180 = v342;
-                    v181 = v17 + 14;
+                    gt3 = packet;
                     while (2)
                     {
-                        v182 = D1_U16(v181 + 12);
+                        v182 = xport_load_le16(gt3 + 26u);
                         v183 = v11 & 0x40;
-                        if (v182 >= (uint16)D1_U16(0x8007A324u + 2u * (uint32)(0)))
+                        if (v182 >= vehicle_damage_materials.page[0])
                         {
                             v183 = v11 & 0x40;
-                            if ((uint16)D1_U16(0x8007A32Cu) >= v182)
+                            if (vehicle_damage_materials.page[DAMAGE_LOW_DETAIL_PAGE] >= v182)
                             {
                                 v184 = v11 & 0xA0;
                                 if ((v11 & 0x19) != 0)
                                 {
-                                    v185 = (D1_U8(v181 - 1) + D1_U8(v181 + 11) + D1_U8(v181 + 23)) / 3;
-                                    v186 = (D1_U8(v181 - 2) + D1_U8(v181 + 10) + D1_U8(v181 + 22)) / 3;
+                                    v185 = (gt3[13] + gt3[25] + gt3[37]) / 3;
+                                    v186 = (gt3[12] + gt3[24] + gt3[36]) / 3;
                                     if ((v11 & 1) != 0)
                                     {
-                                        D1_U16(v181 + 12) = D1_U16(0x8007A324u + 2u * (uint32)(D1_U8(object + draft_agent1_missing_8003367C(v186, v185, D1_S16(v12 + 8 * D1_S16(v16))) + 364)));
+                                        sint32 region = damage_find_region(v186, v185, vertices[xport_load_le16(descriptor)].vx);
+                                        if ((uint32)region < DAMAGE_UV_REGION_COUNT)
+                                        {
+                                            xport_store_le16(gt3 + 26u, (uint16)(vehicle_damage_materials.page[damage->stage[region]]));
+                                        }
                                     }
                                     if ((v11 & 0x18) != 0 && v186 < 64)
                                     {
                                         v184 = v11 & 0xA0;
                                         if ((uint32)(v185 - 33) < 0x3F)
                                         {
-                                            v187 = D1_U16(object + 76);
-                                            v188 = D1_U16(object + 78);
-                                            v189 = 3 * D1_U8(v181 - 2);
-                                            D1_U16(v181 + 12) = D1_U16(object + 74);
+                                            v187 = appearance->u;
+                                            v188 = appearance->v;
+                                            v189 = 3 * gt3[12];
+                                            xport_store_le16(gt3 + 26u, (uint16)(appearance->tpage));
                                             v190 = v189 / 4;
                                             v33 = v189 / 4 < 0;
                                             v191 = v189 / 4 < 48;
@@ -833,8 +830,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v191)
                                                     v192 = v190;
                                             }
-                                            v193 = D1_U8(v181 + 10);
-                                            D1_U8(v181 - 2) = v192 + v187;
+                                            v193 = gt3[24];
+                                            gt3[12] = v192 + v187;
                                             v194 = 3 * v193;
                                             v195 = v194 >> 2;
                                             if (v194 < 0)
@@ -849,8 +846,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v195 < 48)
                                                     v196 = v195;
                                             }
-                                            v197 = D1_U8(v181 + 22);
-                                            D1_U8(v181 + 10) = v196 + v187;
+                                            v197 = gt3[36];
+                                            gt3[24] = v196 + v187;
                                             v198 = 3 * v197;
                                             v199 = v198 >> 2;
                                             if (v198 < 0)
@@ -865,8 +862,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v199 < 48)
                                                     v200 = v199;
                                             }
-                                            v201 = D1_U8(v181 - 1);
-                                            D1_U8(v181 + 22) = v200 + v187;
+                                            v201 = gt3[13];
+                                            gt3[36] = v200 + v187;
                                             v202 = 3 * (v201 - 32);
                                             v203 = v202 >> 2;
                                             if (v202 < 0)
@@ -881,8 +878,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v203 < 48)
                                                     v204 = v203;
                                             }
-                                            v205 = D1_U8(v181 + 11);
-                                            D1_U8(v181 - 1) = v204 + v188;
+                                            v205 = gt3[25];
+                                            gt3[13] = v204 + v188;
                                             v206 = 3 * (v205 - 32);
                                             v207 = v206 >> 2;
                                             if (v206 < 0)
@@ -897,8 +894,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v207 < 48)
                                                     v208 = v207;
                                             }
-                                            v209 = D1_U8(v181 + 23);
-                                            D1_U8(v181 + 11) = v208 + v188;
+                                            v209 = gt3[37];
+                                            gt3[25] = v208 + v188;
                                             v210 = 3 * (v209 - 32);
                                             v211 = v210 >> 2;
                                             if (v210 < 0)
@@ -913,7 +910,7 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v211 < 48)
                                                     v212 = v211;
                                             }
-                                            D1_U8(v181 + 23) = v212 + v188;
+                                            gt3[37] = v212 + v188;
                                             goto LABEL_296;
                                         }
                                     }
@@ -927,34 +924,38 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                 v183 = v11 & 0x40;
                                 if (!v33)
                                 {
-                                    v213 = ((sint8)(D1_U8(v181 - 1) + D1_U8(v181 + 11) + D1_U8(v181 + 23)) / 3) & 0x7F;
-                                    v214 = ((D1_U8(v181 - 2) + D1_U8(v181 + 10) + D1_U8(v181 + 22)) / 3) & 0x3F;
+                                    v213 = ((sint8)(gt3[13] + gt3[25] + gt3[37]) / 3) & 0x7F;
+                                    v214 = ((gt3[12] + gt3[24] + gt3[36]) / 3) & 0x3F;
                                     if ((v11 & 0x80) != 0)
                                     {
-                                        v215 = D1_U8(object + draft_agent1_missing_8003367C(2 * v214, 2 * v213, D1_S16(v12 + 8 * D1_S16(v16))) + 364);
-                                        v216 = D1_U8(v181 + 10);
-                                        v217 = D1_U8(v181 + 22);
-                                        v218 = (v215 & 1) << 6;
-                                        D1_U8(v181 - 2) = (D1_U8(v181 - 2) & 0x3F) + v218;
-                                        v219 = D1_U8(v181 - 1);
-                                        D1_U8(v181 + 10) = (v216 & 0x3F) + v218;
-                                        v220 = D1_U8(v181 + 11);
-                                        D1_U8(v181 + 22) = (v217 & 0x3F) + v218;
-                                        v221 = (v215 & 2) << 6;
-                                        v222 = (D1_U8(v181 + 23) & 0x7F) + v221;
-                                        D1_U8(v181 - 1) = (v219 & 0x7F) + v221;
-                                        D1_U8(v181 + 11) = (v220 & 0x7F) + v221;
-                                        D1_U8(v181 + 23) = v222;
+                                        sint32 region = damage_find_region(2 * v214, 2 * v213, vertices[xport_load_le16(descriptor)].vx);
+                                        if ((uint32)region < DAMAGE_UV_REGION_COUNT)
+                                        {
+                                            v215 = damage->stage[region];
+                                            v216 = gt3[24];
+                                            v217 = gt3[36];
+                                            v218 = (v215 & 1) << 6;
+                                            gt3[12] = (gt3[12] & 0x3F) + v218;
+                                            v219 = gt3[13];
+                                            gt3[24] = (v216 & 0x3F) + v218;
+                                            v220 = gt3[25];
+                                            gt3[36] = (v217 & 0x3F) + v218;
+                                            v221 = (v215 & 2) << 6;
+                                            v222 = (gt3[37] & 0x7F) + v221;
+                                            gt3[13] = (v219 & 0x7F) + v221;
+                                            gt3[25] = (v220 & 0x7F) + v221;
+                                            gt3[37] = v222;
+                                        }
                                     }
                                     if ((v11 & 0x20) != 0 && v214 < 32)
                                     {
                                         v183 = v11 & 0x40;
                                         if ((uint32)(v213 - 17) < 0x1F)
                                         {
-                                            v223 = D1_S16(object + 76);
-                                            v224 = D1_S16(object + 78) - 24;
-                                            v225 = ((3 * (D1_U8(v181 - 2) & 0x3F)) >> 1) + v223;
-                                            D1_U16(v181 + 12) = D1_U16(object + 74);
+                                            v223 = (sint16)appearance->u;
+                                            v224 = (sint16)appearance->v - 24;
+                                            v225 = ((3 * (gt3[12] & 0x3F)) >> 1) + v223;
+                                            xport_store_le16(gt3 + 26u, (uint16)(appearance->tpage));
                                             if (v225 < 0)
                                             {
                                                 v226 = 0;
@@ -965,8 +966,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v225 < 256)
                                                     v226 = v225;
                                             }
-                                            v227 = ((3 * (D1_U8(v181 + 10) & 0x3F)) >> 1) + v223;
-                                            D1_U8(v181 - 2) = v226;
+                                            v227 = ((3 * (gt3[24] & 0x3F)) >> 1) + v223;
+                                            gt3[12] = v226;
                                             if (v227 < 0)
                                             {
                                                 v228 = 0;
@@ -977,8 +978,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v227 < 256)
                                                     v228 = v227;
                                             }
-                                            v229 = ((3 * (D1_U8(v181 + 22) & 0x3F)) >> 1) + v223;
-                                            D1_U8(v181 + 10) = v228;
+                                            v229 = ((3 * (gt3[36] & 0x3F)) >> 1) + v223;
+                                            gt3[24] = v228;
                                             if (v229 < 0)
                                             {
                                                 v230 = 0;
@@ -989,8 +990,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v229 < 256)
                                                     v230 = v229;
                                             }
-                                            v231 = ((3 * (D1_U8(v181 - 1) & 0x7F)) >> 1) + v224;
-                                            D1_U8(v181 + 22) = v230;
+                                            v231 = ((3 * (gt3[13] & 0x7F)) >> 1) + v224;
+                                            gt3[36] = v230;
                                             if (v231 < 0)
                                             {
                                                 v232 = 0;
@@ -1001,8 +1002,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v231 < 256)
                                                     v232 = v231;
                                             }
-                                            v233 = ((3 * (D1_U8(v181 + 11) & 0x7F)) >> 1) + v224;
-                                            D1_U8(v181 - 1) = v232;
+                                            v233 = ((3 * (gt3[25] & 0x7F)) >> 1) + v224;
+                                            gt3[13] = v232;
                                             if (v233 < 0)
                                             {
                                                 v234 = 0;
@@ -1013,8 +1014,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v233 < 256)
                                                     v234 = v233;
                                             }
-                                            v235 = ((3 * (D1_U8(v181 + 23) & 0x7F)) >> 1) + v224;
-                                            D1_U8(v181 + 11) = v234;
+                                            v235 = ((3 * (gt3[37] & 0x7F)) >> 1) + v224;
+                                            gt3[25] = v234;
                                             if (v235 < 0)
                                             {
                                                 v236 = 0;
@@ -1025,7 +1026,7 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                                 if (v235 < 256)
                                                     v236 = v235;
                                             }
-                                            D1_U8(v181 + 23) = v236;
+                                            gt3[37] = v236;
                                             goto LABEL_328;
                                         }
                                     }
@@ -1042,40 +1043,40 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                         if (!v33)
                         {
                             v237 = v11 & 4;
-                            if (D1_U16(v181 + 12) == v340)
+                            if (xport_load_le16(gt3 + 26u) == v340)
                             {
-                                if ((uint32)((D1_U8(v181 - 2) + D1_U8(v181 + 10) + D1_U8(v181 + 22)) / 3 - v14 - 1) >= 0x2F)
+                                if ((uint32)((gt3[12] + gt3[24] + gt3[36]) / 3 - v14 - 1) >= 0x2F)
                                     goto LABEL_334;
                                 v237 = v11 & 4;
-                                if ((uint32)((D1_U8(v181 - 1) + D1_U8(v181 + 11) + D1_U8(v181 + 23)) / 3 - v180 - 1) < 0x2F)
+                                if ((uint32)((gt3[13] + gt3[25] + gt3[37]) / 3 - v180 - 1) < 0x2F)
                                 {
-                                    v238 = D1_U16(object + 76);
-                                    v239 = D1_U16(object + 78);
-                                    v240 = D1_U16(object + 74);
-                                    v241 = D1_U8(v181 - 2);
-                                    v242 = D1_U8(v181 + 10);
-                                    v243 = D1_U8(v181 + 22);
-                                    v244 = D1_U8(v181 - 1);
-                                    v245 = D1_U8(v181 + 11);
-                                    v246 = D1_U8(v181 + 23);
-                                    D1_U16(v181) = v4;
-                                    D1_U16(v181 + 12) = v240;
-                                    D1_U8(v181 - 2) = v241 + v238 - v14;
-                                    D1_U8(v181 + 10) = v242 + v238 - v14;
-                                    D1_U8(v181 + 22) = v243 + v238 - v14;
-                                    D1_U8(v181 - 1) = v244 + v239 - v180;
-                                    D1_U8(v181 + 11) = v245 + v239 - v180;
-                                    D1_U8(v181 + 23) = v246 + v239 - v180;
+                                    v238 = appearance->u;
+                                    v239 = appearance->v;
+                                    v240 = appearance->tpage;
+                                    v241 = gt3[12];
+                                    v242 = gt3[24];
+                                    v243 = gt3[36];
+                                    v244 = gt3[13];
+                                    v245 = gt3[25];
+                                    v246 = gt3[37];
+                                    xport_store_le16(gt3 + 14u, (uint16)(v4));
+                                    xport_store_le16(gt3 + 26u, (uint16)(v240));
+                                    gt3[12] = v241 + v238 - v14;
+                                    gt3[24] = v242 + v238 - v14;
+                                    gt3[36] = v243 + v238 - v14;
+                                    gt3[13] = v244 + v239 - v180;
+                                    gt3[25] = v245 + v239 - v180;
+                                    gt3[37] = v246 + v239 - v180;
                                 LABEL_334:
                                     v237 = v11 & 4;
                                 }
                             }
                         }
-                        if (v237 && D1_U16(v181 + 12) != v337)
-                            D1_U16(v181) = v4;
-                        v181 += 40;
+                        if (v237 && xport_load_le16(gt3 + 26u) != v337)
+                            xport_store_le16(gt3 + 14u, (uint16)(v4));
+                        gt3 += 40;
                         ++v179;
-                        v178 += 40;
+                        next_gt3 += 40;
                         if (v179 >= v19)
                             goto LABEL_339;
                         continue;
@@ -1083,38 +1084,42 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                 }
                 if (v18 != 3)
                     goto LABEL_452;
-                v378 = v17;
+                next_gt4 = packet;
                 v247 = 0;
                 if (v19 > 0)
                 {
-                    v248 = v17 + 14;
+                    gt4 = packet;
                     while (2)
                     {
-                        v249 = D1_U16(v248 + 12);
+                        v249 = xport_load_le16(gt4 + 26u);
                         v250 = v11 & 0x40;
-                        if (v249 < (uint16)D1_U16(0x8007A324u + 2u * (uint32)(0)))
+                        if (v249 < vehicle_damage_materials.page[0])
                             goto LABEL_438;
                         v250 = v11 & 0x40;
-                        if ((uint16)D1_U16(0x8007A32Cu) < v249)
+                        if (vehicle_damage_materials.page[DAMAGE_LOW_DETAIL_PAGE] < v249)
                             goto LABEL_438;
                         v251 = v11 & 0xA0;
                         if ((v11 & 0x19) != 0)
                         {
-                            v252 = (D1_U8(v248 - 2) + D1_U8(v248 + 10) + D1_U8(v248 + 22) + D1_U8(v248 + 34)) / 4;
-                            v253 = (D1_U8(v248 - 1) + D1_U8(v248 + 11) + D1_U8(v248 + 23) + D1_U8(v248 + 35)) / 4;
+                            v252 = (gt4[12] + gt4[24] + gt4[36] + gt4[48]) / 4;
+                            v253 = (gt4[13] + gt4[25] + gt4[37] + gt4[49]) / 4;
                             if ((v11 & 1) != 0)
                             {
-                                D1_U16(v248 + 12) = D1_U16(0x8007A324u + 2u * (uint32)(D1_U8(object + draft_agent1_missing_8003367C((D1_U8(v248 - 2) + D1_U8(v248 + 10) + D1_U8(v248 + 22) + D1_U8(v248 + 34)) / 4, v253, D1_S16(v12 + 8 * D1_S16(v16))) + 364)));
+                                sint32 region = damage_find_region((gt4[12] + gt4[24] + gt4[36] + gt4[48]) / 4, v253, vertices[xport_load_le16(descriptor)].vx);
+                                if ((uint32)region < DAMAGE_UV_REGION_COUNT)
+                                {
+                                    xport_store_le16(gt4 + 26u, (uint16)(vehicle_damage_materials.page[damage->stage[region]]));
+                                }
                             }
                             if ((v11 & 0x18) != 0 && v252 < 64)
                             {
                                 v251 = v11 & 0xA0;
                                 if ((uint32)(v253 - 33) < 0x3F)
                                 {
-                                    v254 = D1_U16(object + 76);
-                                    v255 = D1_U16(object + 78);
-                                    v256 = 3 * D1_U8(v248 - 2);
-                                    D1_U16(v248 + 12) = D1_U16(object + 74);
+                                    v254 = appearance->u;
+                                    v255 = appearance->v;
+                                    v256 = 3 * gt4[12];
+                                    xport_store_le16(gt4 + 26u, (uint16)(appearance->tpage));
                                     v257 = v256 / 4;
                                     v33 = v256 / 4 < 0;
                                     v258 = v256 / 4 < 48;
@@ -1128,8 +1133,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v258)
                                             v259 = v257;
                                     }
-                                    v260 = D1_U8(v248 + 10);
-                                    D1_U8(v248 - 2) = v259 + v254;
+                                    v260 = gt4[24];
+                                    gt4[12] = v259 + v254;
                                     v261 = 3 * v260;
                                     v262 = v261 >> 2;
                                     if (v261 < 0)
@@ -1144,8 +1149,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v262 < 48)
                                             v263 = v262;
                                     }
-                                    v264 = D1_U8(v248 + 22);
-                                    D1_U8(v248 + 10) = v263 + v254;
+                                    v264 = gt4[36];
+                                    gt4[24] = v263 + v254;
                                     v265 = 3 * v264;
                                     v266 = v265 >> 2;
                                     if (v265 < 0)
@@ -1160,8 +1165,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v266 < 48)
                                             v267 = v266;
                                     }
-                                    v268 = D1_U8(v248 + 34);
-                                    D1_U8(v248 + 22) = v267 + v254;
+                                    v268 = gt4[48];
+                                    gt4[36] = v267 + v254;
                                     v269 = 3 * v268;
                                     v270 = v269 >> 2;
                                     if (v269 < 0)
@@ -1176,8 +1181,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v270 < 48)
                                             v271 = v270;
                                     }
-                                    v272 = D1_U8(v248 - 1);
-                                    D1_U8(v248 + 34) = v271 + v254;
+                                    v272 = gt4[13];
+                                    gt4[48] = v271 + v254;
                                     v273 = 3 * (v272 - 32);
                                     v274 = v273 >> 2;
                                     if (v273 < 0)
@@ -1192,8 +1197,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v274 < 48)
                                             v275 = v274;
                                     }
-                                    v276 = D1_U8(v248 + 11);
-                                    D1_U8(v248 - 1) = v275 + v255;
+                                    v276 = gt4[25];
+                                    gt4[13] = v275 + v255;
                                     v277 = 3 * (v276 - 32);
                                     v278 = v277 >> 2;
                                     if (v277 < 0)
@@ -1208,8 +1213,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v278 < 48)
                                             v279 = v278;
                                     }
-                                    v280 = D1_U8(v248 + 23);
-                                    D1_U8(v248 + 11) = v279 + v255;
+                                    v280 = gt4[37];
+                                    gt4[25] = v279 + v255;
                                     v281 = 3 * (v280 - 32);
                                     v282 = v281 >> 2;
                                     if (v281 < 0)
@@ -1224,8 +1229,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v282 < 48)
                                             v283 = v282;
                                     }
-                                    v284 = D1_U8(v248 + 35);
-                                    D1_U8(v248 + 23) = v283 + v255;
+                                    v284 = gt4[49];
+                                    gt4[37] = v283 + v255;
                                     v285 = 3 * (v284 - 32);
                                     v286 = v285 >> 2;
                                     if (v285 < 0)
@@ -1240,7 +1245,7 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                         if (v286 < 48)
                                             v287 = v286;
                                     }
-                                    D1_U8(v248 + 35) = v287 + v255;
+                                    gt4[49] = v287 + v255;
                                     goto LABEL_397;
                                 }
                             }
@@ -1254,40 +1259,44 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                         v250 = v11 & 0x40;
                         if (!v33)
                         {
-                            v288 = ((sint8)(D1_U8(v248 - 1) + D1_U8(v248 + 11) + D1_U8(v248 + 23)) / 3) & 0x7F;
-                            v289 = ((D1_U8(v248 - 2) + D1_U8(v248 + 10) + D1_U8(v248 + 22)) / 3) & 0x3F;
+                            v288 = ((sint8)(gt4[13] + gt4[25] + gt4[37]) / 3) & 0x7F;
+                            v289 = ((gt4[12] + gt4[24] + gt4[36]) / 3) & 0x3F;
                             if ((v11 & 0x80) != 0)
                             {
-                                v290 = D1_U8(object + draft_agent1_missing_8003367C(2 * v289, 2 * v288, D1_S16(v12 + 8 * D1_S16(v16))) + 364);
-                                v291 = D1_U8(v248 + 34);
-                                v292 = (v290 & 1) << 6;
-                                v293 = (D1_U8(v248 + 10) & 0x3F) + v292;
-                                v294 = D1_U8(v248 + 22) & 0x3F;
-                                D1_U8(v248 - 2) = (D1_U8(v248 - 2) & 0x3F) + v292;
-                                v295 = D1_U8(v248 - 1);
-                                v296 = v294 + v292;
-                                v297 = (v291 & 0x3F) + v292;
-                                D1_U8(v248 + 10) = v293;
-                                v298 = D1_U8(v248 + 11);
-                                v299 = D1_U8(v248 + 23);
-                                D1_U8(v248 + 22) = v296;
-                                v300 = D1_U8(v248 + 35);
-                                v301 = (v290 & 2) << 6;
-                                D1_U8(v248 + 34) = v297;
-                                D1_U8(v248 - 1) = (v295 & 0x7F) + v301;
-                                D1_U8(v248 + 11) = (v298 & 0x7F) + v301;
-                                D1_U8(v248 + 23) = (v299 & 0x7F) + v301;
-                                D1_U8(v248 + 35) = (v300 & 0x7F) + v301;
+                                sint32 region = damage_find_region(2 * v289, 2 * v288, vertices[xport_load_le16(descriptor)].vx);
+                                if ((uint32)region < DAMAGE_UV_REGION_COUNT)
+                                {
+                                    v290 = damage->stage[region];
+                                    v291 = gt4[48];
+                                    v292 = (v290 & 1) << 6;
+                                    v293 = (gt4[24] & 0x3F) + v292;
+                                    v294 = gt4[36] & 0x3F;
+                                    gt4[12] = (gt4[12] & 0x3F) + v292;
+                                    v295 = gt4[13];
+                                    v296 = v294 + v292;
+                                    v297 = (v291 & 0x3F) + v292;
+                                    gt4[24] = v293;
+                                    v298 = gt4[25];
+                                    v299 = gt4[37];
+                                    gt4[36] = v296;
+                                    v300 = gt4[49];
+                                    v301 = (v290 & 2) << 6;
+                                    gt4[48] = v297;
+                                    gt4[13] = (v295 & 0x7F) + v301;
+                                    gt4[25] = (v298 & 0x7F) + v301;
+                                    gt4[37] = (v299 & 0x7F) + v301;
+                                    gt4[49] = (v300 & 0x7F) + v301;
+                                }
                             }
                             if ((v11 & 0x20) == 0 || v289 >= 32)
                                 goto LABEL_437;
                             v250 = v11 & 0x40;
                             if ((uint32)(v288 - 17) < 0x1F)
                             {
-                                v302 = D1_S16(object + 76);
-                                v303 = D1_S16(object + 78) - 24;
-                                v304 = ((3 * (D1_U8(v248 - 2) & 0x3F)) >> 1) + v302;
-                                D1_U16(v248 + 12) = D1_U16(object + 74);
+                                v302 = (sint16)appearance->u;
+                                v303 = (sint16)appearance->v - 24;
+                                v304 = ((3 * (gt4[12] & 0x3F)) >> 1) + v302;
+                                xport_store_le16(gt4 + 26u, (uint16)(appearance->tpage));
                                 if (v304 < 0)
                                 {
                                     v305 = 0;
@@ -1298,8 +1307,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                     if (v304 < 256)
                                         v305 = v304;
                                 }
-                                v306 = ((3 * (D1_U8(v248 + 10) & 0x3F)) >> 1) + v302;
-                                D1_U8(v248 - 2) = v305;
+                                v306 = ((3 * (gt4[24] & 0x3F)) >> 1) + v302;
+                                gt4[12] = v305;
                                 if (v306 < 0)
                                 {
                                     v307 = 0;
@@ -1310,8 +1319,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                     if (v306 < 256)
                                         v307 = v306;
                                 }
-                                v308 = ((3 * (D1_U8(v248 + 22) & 0x3F)) >> 1) + v302;
-                                D1_U8(v248 + 10) = v307;
+                                v308 = ((3 * (gt4[36] & 0x3F)) >> 1) + v302;
+                                gt4[24] = v307;
                                 if (v308 < 0)
                                 {
                                     v309 = 0;
@@ -1322,8 +1331,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                     if (v308 < 256)
                                         v309 = v308;
                                 }
-                                v310 = ((3 * (D1_U8(v248 + 34) & 0x3F)) >> 1) + v302;
-                                D1_U8(v248 + 22) = v309;
+                                v310 = ((3 * (gt4[48] & 0x3F)) >> 1) + v302;
+                                gt4[36] = v309;
                                 if (v310 < 0)
                                 {
                                     v311 = 0;
@@ -1334,8 +1343,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                     if (v310 < 256)
                                         v311 = v310;
                                 }
-                                v312 = ((3 * (D1_U8(v248 - 1) & 0x7F)) >> 1) + v303;
-                                D1_U8(v248 + 34) = v311;
+                                v312 = ((3 * (gt4[13] & 0x7F)) >> 1) + v303;
+                                gt4[48] = v311;
                                 if (v312 < 0)
                                 {
                                     v313 = 0;
@@ -1346,8 +1355,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                     if (v312 < 256)
                                         v313 = v312;
                                 }
-                                v314 = ((3 * (D1_U8(v248 + 11) & 0x7F)) >> 1) + v303;
-                                D1_U8(v248 - 1) = v313;
+                                v314 = ((3 * (gt4[25] & 0x7F)) >> 1) + v303;
+                                gt4[13] = v313;
                                 if (v314 < 0)
                                 {
                                     v315 = 0;
@@ -1358,8 +1367,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                     if (v314 < 256)
                                         v315 = v314;
                                 }
-                                v316 = ((3 * (D1_U8(v248 + 23) & 0x7F)) >> 1) + v303;
-                                D1_U8(v248 + 11) = v315;
+                                v316 = ((3 * (gt4[37] & 0x7F)) >> 1) + v303;
+                                gt4[25] = v315;
                                 if (v316 < 0)
                                 {
                                     v317 = 0;
@@ -1370,8 +1379,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                     if (v316 < 256)
                                         v317 = v316;
                                 }
-                                v318 = ((3 * (D1_U8(v248 + 35) & 0x7F)) >> 1) + v303;
-                                D1_U8(v248 + 23) = v317;
+                                v318 = ((3 * (gt4[49] & 0x7F)) >> 1) + v303;
+                                gt4[37] = v317;
                                 if (v318 < 0)
                                 {
                                     v319 = 0;
@@ -1382,7 +1391,7 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                                     if (v318 < 256)
                                         v319 = v318;
                                 }
-                                D1_U8(v248 + 35) = v319;
+                                gt4[49] = v319;
                             LABEL_437:
                                 v250 = v11 & 0x40;
                             }
@@ -1393,89 +1402,93 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                         if (v33)
                             goto LABEL_446;
                         v320 = v11 & 4;
-                        if (D1_U16(v248 + 12) != v340)
+                        if (xport_load_le16(gt4 + 26u) != v340)
                             goto LABEL_446;
-                        v321 = D1_U8(v248 - 2) + D1_U8(v248 + 10) + D1_U8(v248 + 22) + D1_U8(v248 + 34);
+                        v321 = gt4[12] + gt4[24] + gt4[36] + gt4[48];
                         v322 = v321 >> 2;
                         if (v321 < 0)
                             v322 = (v321 + 3) >> 2;
                         if ((uint32)(v322 - v14 - 1) < 0x2F)
                         {
                             v320 = v11 & 4;
-                            if ((uint32)((D1_U8(v248 - 1) + D1_U8(v248 + 11) + D1_U8(v248 + 23) + D1_U8(v248 + 35)) / 4 - v342 - 1) >= 0x2F)
+                            if ((uint32)((gt4[13] + gt4[25] + gt4[37] + gt4[49]) / 4 - v342 - 1) >= 0x2F)
                                 goto LABEL_446;
-                            v323 = D1_U16(object + 76);
-                            v324 = D1_U16(object + 78);
-                            v325 = D1_U16(object + 74);
-                            v326 = D1_U8(v248 - 2);
-                            v327 = D1_U8(v248 + 10);
-                            v328 = D1_U8(v248 + 22);
-                            v329 = D1_U8(v248 + 34);
-                            v330 = D1_U8(v248 - 1);
-                            v331 = D1_U8(v248 + 11);
-                            v332 = D1_U8(v248 + 23);
-                            v333 = D1_U8(v248 + 35);
-                            D1_U16(v248) = v4;
-                            D1_U16(v248 + 12) = v325;
-                            D1_U8(v248 - 2) = v326 + v323 - v14;
-                            D1_U8(v248 + 10) = v327 + v323 - v14;
-                            D1_U8(v248 + 22) = v328 + v323 - v14;
-                            D1_U8(v248 + 34) = v329 + v323 - v14;
-                            D1_U8(v248 - 1) = v330 + v324 - v342;
-                            D1_U8(v248 + 11) = v331 + v324 - v342;
-                            D1_U8(v248 + 23) = v332 + v324 - v342;
-                            D1_U8(v248 + 35) = v333 + v324 - v342;
+                            v323 = appearance->u;
+                            v324 = appearance->v;
+                            v325 = appearance->tpage;
+                            v326 = gt4[12];
+                            v327 = gt4[24];
+                            v328 = gt4[36];
+                            v329 = gt4[48];
+                            v330 = gt4[13];
+                            v331 = gt4[25];
+                            v332 = gt4[37];
+                            v333 = gt4[49];
+                            xport_store_le16(gt4 + 14u, (uint16)(v4));
+                            xport_store_le16(gt4 + 26u, (uint16)(v325));
+                            gt4[12] = v326 + v323 - v14;
+                            gt4[24] = v327 + v323 - v14;
+                            gt4[36] = v328 + v323 - v14;
+                            gt4[48] = v329 + v323 - v14;
+                            gt4[13] = v330 + v324 - v342;
+                            gt4[25] = v331 + v324 - v342;
+                            gt4[37] = v332 + v324 - v342;
+                            gt4[49] = v333 + v324 - v342;
                         }
                         v320 = v11 & 4;
                     LABEL_446:
-                        if (v320 && D1_U16(v248 + 12) != v337)
-                            D1_U16(v248) = v4;
-                        v248 += 52;
+                        if (v320 && xport_load_le16(gt4 + 26u) != v337)
+                            xport_store_le16(gt4 + 14u, (uint16)(v4));
+                        gt4 += 52;
                         ++v247;
-                        v378 += 52;
+                        next_gt4 += 52;
                         if (v247 >= v19)
                             break;
                         continue;
                     }
                 }
-                v17 = v378;
+                packet = next_gt4;
                 v90 = 56 * v19;
             LABEL_451:
-                v16 += (uint32)v90;
+                descriptor += (uint32)v90;
             LABEL_452:
-                if (!D1_U8(v16 + 3u))
+                if (!descriptor[3])
                 {
-                    v15 = v338;
+                    v15 = bank;
                     goto LABEL_454;
                 }
             }
-            v377 = v17;
+            next_ft4 = packet;
             v91 = 0;
             if (v19 <= 0)
             {
             LABEL_250:
-                v17 = v377;
+                packet = next_ft4;
                 v90 = 20 * v19;
                 goto LABEL_451;
             }
-            v92 = v17 + 14;
+            ft4 = packet;
             while (1)
             {
-                v93 = D1_U16(v92 + 8);
+                v93 = xport_load_le16(ft4 + 22u);
                 v94 = v11 & 0x40;
-                if (v93 < (uint16)D1_U16(0x8007A324u + 2u * (uint32)(0)))
+                if (v93 < vehicle_damage_materials.page[0])
                     goto LABEL_238;
                 v94 = v11 & 0x40;
-                if ((uint16)D1_U16(0x8007A32Cu) < v93)
+                if (vehicle_damage_materials.page[DAMAGE_LOW_DETAIL_PAGE] < v93)
                     goto LABEL_238;
                 v95 = v11 & 0xA0;
                 if ((v11 & 0x19) != 0)
                 {
-                    v96 = (D1_U8(v92 - 2) + D1_U8(v92 + 6) + D1_U8(v92 + 14) + D1_U8(v92 + 22)) / 4;
-                    v97 = (D1_U8(v92 - 1) + D1_U8(v92 + 7) + D1_U8(v92 + 15) + D1_U8(v92 + 23)) / 4;
+                    v96 = (ft4[12] + ft4[20] + ft4[28] + ft4[36]) / 4;
+                    v97 = (ft4[13] + ft4[21] + ft4[29] + ft4[37]) / 4;
                     if ((v11 & 1) != 0)
                     {
-                        D1_U16(v92 + 8) = D1_U16(0x8007A324u + 2u * (uint32)(D1_U8(object + draft_agent1_missing_8003367C((D1_U8(v92 - 2) + D1_U8(v92 + 6) + D1_U8(v92 + 14) + D1_U8(v92 + 22)) / 4, v97, D1_S16(v12 + 8 * D1_S16(v16))) + 364)));
+                        sint32 region = damage_find_region((ft4[12] + ft4[20] + ft4[28] + ft4[36]) / 4, v97, vertices[xport_load_le16(descriptor)].vx);
+                        if ((uint32)region < DAMAGE_UV_REGION_COUNT)
+                        {
+                            xport_store_le16(ft4 + 22u, (uint16)(vehicle_damage_materials.page[damage->stage[region]]));
+                        }
                     }
                     if ((v11 & 0x18) == 0 || v96 >= 64)
                         goto LABEL_197;
@@ -1488,40 +1501,44 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                 v94 = v11 & 0x40;
                 if (!v33)
                 {
-                    v132 = ((sint8)(D1_U8(v92 - 1) + D1_U8(v92 + 7) + D1_U8(v92 + 15)) / 3) & 0x7F;
-                    v133 = ((D1_U8(v92 - 2) + D1_U8(v92 + 6) + D1_U8(v92 + 14)) / 3) & 0x3F;
+                    v132 = ((sint8)(ft4[13] + ft4[21] + ft4[29]) / 3) & 0x7F;
+                    v133 = ((ft4[12] + ft4[20] + ft4[28]) / 3) & 0x3F;
                     if ((v11 & 0x80) != 0)
                     {
-                        v134 = D1_U8(object + draft_agent1_missing_8003367C(2 * v133, 2 * v132, D1_S16(v12 + 8 * D1_S16(v16))) + 364);
-                        v135 = D1_U8(v92 + 22);
-                        v136 = (v134 & 1) << 6;
-                        v137 = (D1_U8(v92 + 6) & 0x3F) + v136;
-                        v138 = D1_U8(v92 + 14) & 0x3F;
-                        D1_U8(v92 - 2) = (D1_U8(v92 - 2) & 0x3F) + v136;
-                        v139 = D1_U8(v92 - 1);
-                        v140 = v138 + v136;
-                        v141 = (v135 & 0x3F) + v136;
-                        D1_U8(v92 + 6) = v137;
-                        v142 = D1_U8(v92 + 7);
-                        v143 = D1_U8(v92 + 15);
-                        D1_U8(v92 + 14) = v140;
-                        v144 = D1_U8(v92 + 23);
-                        v145 = (v134 & 2) << 6;
-                        D1_U8(v92 + 22) = v141;
-                        D1_U8(v92 - 1) = (v139 & 0x7F) + v145;
-                        D1_U8(v92 + 7) = (v142 & 0x7F) + v145;
-                        D1_U8(v92 + 15) = (v143 & 0x7F) + v145;
-                        D1_U8(v92 + 23) = (v144 & 0x7F) + v145;
+                        sint32 region = damage_find_region(2 * v133, 2 * v132, vertices[xport_load_le16(descriptor)].vx);
+                        if ((uint32)region < DAMAGE_UV_REGION_COUNT)
+                        {
+                            v134 = damage->stage[region];
+                            v135 = ft4[36];
+                            v136 = (v134 & 1) << 6;
+                            v137 = (ft4[20] & 0x3F) + v136;
+                            v138 = ft4[28] & 0x3F;
+                            ft4[12] = (ft4[12] & 0x3F) + v136;
+                            v139 = ft4[13];
+                            v140 = v138 + v136;
+                            v141 = (v135 & 0x3F) + v136;
+                            ft4[20] = v137;
+                            v142 = ft4[21];
+                            v143 = ft4[29];
+                            ft4[28] = v140;
+                            v144 = ft4[37];
+                            v145 = (v134 & 2) << 6;
+                            ft4[36] = v141;
+                            ft4[13] = (v139 & 0x7F) + v145;
+                            ft4[21] = (v142 & 0x7F) + v145;
+                            ft4[29] = (v143 & 0x7F) + v145;
+                            ft4[37] = (v144 & 0x7F) + v145;
+                        }
                     }
                     if ((v11 & 0x20) == 0 || v133 >= 32)
                         goto LABEL_237;
                     v94 = v11 & 0x40;
                     if ((uint32)(v132 - 17) < 0x1F)
                     {
-                        v146 = D1_S16(object + 76);
-                        v147 = D1_S16(object + 78) - 24;
-                        v148 = ((3 * (D1_U8(v92 - 2) & 0x3F)) >> 1) + v146;
-                        D1_U16(v92 + 8) = D1_U16(object + 74);
+                        v146 = (sint16)appearance->u;
+                        v147 = (sint16)appearance->v - 24;
+                        v148 = ((3 * (ft4[12] & 0x3F)) >> 1) + v146;
+                        xport_store_le16(ft4 + 22u, (uint16)(appearance->tpage));
                         if (v148 < 0)
                         {
                             v149 = 0;
@@ -1532,8 +1549,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                             if (v148 < 256)
                                 v149 = v148;
                         }
-                        v150 = ((3 * (D1_U8(v92 + 6) & 0x3F)) >> 1) + v146;
-                        D1_U8(v92 - 2) = v149;
+                        v150 = ((3 * (ft4[20] & 0x3F)) >> 1) + v146;
+                        ft4[12] = v149;
                         if (v150 < 0)
                         {
                             v151 = 0;
@@ -1544,8 +1561,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                             if (v150 < 256)
                                 v151 = v150;
                         }
-                        v152 = ((3 * (D1_U8(v92 + 14) & 0x3F)) >> 1) + v146;
-                        D1_U8(v92 + 6) = v151;
+                        v152 = ((3 * (ft4[28] & 0x3F)) >> 1) + v146;
+                        ft4[20] = v151;
                         if (v152 < 0)
                         {
                             v153 = 0;
@@ -1556,8 +1573,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                             if (v152 < 256)
                                 v153 = v152;
                         }
-                        v154 = ((3 * (D1_U8(v92 + 22) & 0x3F)) >> 1) + v146;
-                        D1_U8(v92 + 14) = v153;
+                        v154 = ((3 * (ft4[36] & 0x3F)) >> 1) + v146;
+                        ft4[28] = v153;
                         if (v154 < 0)
                         {
                             v155 = 0;
@@ -1568,8 +1585,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                             if (v154 < 256)
                                 v155 = v154;
                         }
-                        v156 = ((3 * (D1_U8(v92 - 1) & 0x7F)) >> 1) + v147;
-                        D1_U8(v92 + 22) = v155;
+                        v156 = ((3 * (ft4[13] & 0x7F)) >> 1) + v147;
+                        ft4[36] = v155;
                         if (v156 < 0)
                         {
                             v157 = 0;
@@ -1580,8 +1597,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                             if (v156 < 256)
                                 v157 = v156;
                         }
-                        v158 = ((3 * (D1_U8(v92 + 7) & 0x7F)) >> 1) + v147;
-                        D1_U8(v92 - 1) = v157;
+                        v158 = ((3 * (ft4[21] & 0x7F)) >> 1) + v147;
+                        ft4[13] = v157;
                         if (v158 < 0)
                         {
                             v159 = 0;
@@ -1592,8 +1609,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                             if (v158 < 256)
                                 v159 = v158;
                         }
-                        v160 = ((3 * (D1_U8(v92 + 15) & 0x7F)) >> 1) + v147;
-                        D1_U8(v92 + 7) = v159;
+                        v160 = ((3 * (ft4[29] & 0x7F)) >> 1) + v147;
+                        ft4[21] = v159;
                         if (v160 < 0)
                         {
                             v161 = 0;
@@ -1604,8 +1621,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                             if (v160 < 256)
                                 v161 = v160;
                         }
-                        v162 = ((3 * (D1_U8(v92 + 23) & 0x7F)) >> 1) + v147;
-                        D1_U8(v92 + 15) = v161;
+                        v162 = ((3 * (ft4[37] & 0x7F)) >> 1) + v147;
+                        ft4[29] = v161;
                         if (v162 < 0)
                         {
                             v163 = 0;
@@ -1616,7 +1633,7 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                             if (v162 < 256)
                                 v163 = v162;
                         }
-                        D1_U8(v92 + 23) = v163;
+                        ft4[37] = v163;
                     LABEL_237:
                         v94 = v11 & 0x40;
                     }
@@ -1627,53 +1644,53 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                 if (v33)
                     goto LABEL_246;
                 v164 = v11 & 4;
-                if (D1_U16(v92 + 8) != v340)
+                if (xport_load_le16(ft4 + 22u) != v340)
                     goto LABEL_246;
-                v165 = D1_U8(v92 - 2) + D1_U8(v92 + 6) + D1_U8(v92 + 14) + D1_U8(v92 + 22);
+                v165 = ft4[12] + ft4[20] + ft4[28] + ft4[36];
                 v166 = v165 >> 2;
                 if (v165 < 0)
                     v166 = (v165 + 3) >> 2;
                 if ((uint32)(v166 - v14 - 1) < 0x2F)
                 {
                     v164 = v11 & 4;
-                    if ((uint32)((D1_U8(v92 - 1) + D1_U8(v92 + 7) + D1_U8(v92 + 15) + D1_U8(v92 + 23)) / 4 - v342 - 1) >= 0x2F)
+                    if ((uint32)((ft4[13] + ft4[21] + ft4[29] + ft4[37]) / 4 - v342 - 1) >= 0x2F)
                         goto LABEL_246;
-                    v167 = D1_U16(object + 76);
-                    v168 = D1_U16(object + 78);
-                    v169 = D1_U16(object + 74);
-                    v170 = D1_U8(v92 - 2);
-                    v171 = D1_U8(v92 + 6);
-                    v172 = D1_U8(v92 + 14);
-                    v173 = D1_U8(v92 + 22);
-                    v174 = D1_U8(v92 - 1);
-                    v175 = D1_U8(v92 + 7);
-                    v176 = D1_U8(v92 + 15);
-                    v177 = D1_U8(v92 + 23);
-                    D1_U16(v92) = v4;
-                    D1_U16(v92 + 8) = v169;
-                    D1_U8(v92 - 2) = v170 + v167 - v14;
-                    D1_U8(v92 + 6) = v171 + v167 - v14;
-                    D1_U8(v92 + 14) = v172 + v167 - v14;
-                    D1_U8(v92 + 22) = v173 + v167 - v14;
-                    D1_U8(v92 - 1) = v174 + v168 - v342;
-                    D1_U8(v92 + 7) = v175 + v168 - v342;
-                    D1_U8(v92 + 15) = v176 + v168 - v342;
-                    D1_U8(v92 + 23) = v177 + v168 - v342;
+                    v167 = appearance->u;
+                    v168 = appearance->v;
+                    v169 = appearance->tpage;
+                    v170 = ft4[12];
+                    v171 = ft4[20];
+                    v172 = ft4[28];
+                    v173 = ft4[36];
+                    v174 = ft4[13];
+                    v175 = ft4[21];
+                    v176 = ft4[29];
+                    v177 = ft4[37];
+                    xport_store_le16(ft4 + 14u, (uint16)(v4));
+                    xport_store_le16(ft4 + 22u, (uint16)(v169));
+                    ft4[12] = v170 + v167 - v14;
+                    ft4[20] = v171 + v167 - v14;
+                    ft4[28] = v172 + v167 - v14;
+                    ft4[36] = v173 + v167 - v14;
+                    ft4[13] = v174 + v168 - v342;
+                    ft4[21] = v175 + v168 - v342;
+                    ft4[29] = v176 + v168 - v342;
+                    ft4[37] = v177 + v168 - v342;
                 }
                 v164 = v11 & 4;
             LABEL_246:
-                if (v164 && D1_U16(v92 + 8) != v337)
-                    D1_U16(v92) = v4;
-                v92 += 40;
+                if (v164 && xport_load_le16(ft4 + 22u) != v337)
+                    xport_store_le16(ft4 + 14u, (uint16)(v4));
+                ft4 += 40;
                 ++v91;
-                v377 += 40;
+                next_ft4 += 40;
                 if (v91 >= v19)
                     goto LABEL_250;
             }
-            v98 = D1_U16(object + 76);
-            v99 = D1_U16(object + 78);
-            v100 = 3 * D1_U8(v92 - 2);
-            D1_U16(v92 + 8) = D1_U16(object + 74);
+            v98 = appearance->u;
+            v99 = appearance->v;
+            v100 = 3 * ft4[12];
+            xport_store_le16(ft4 + 22u, (uint16)(appearance->tpage));
             v101 = v100 / 4;
             v33 = v100 / 4 < 0;
             v102 = v100 / 4 < 48;
@@ -1687,8 +1704,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                 if (v102)
                     v103 = v101;
             }
-            v104 = D1_U8(v92 + 6);
-            D1_U8(v92 - 2) = v103 + v98;
+            v104 = ft4[20];
+            ft4[12] = v103 + v98;
             v105 = 3 * v104;
             v106 = v105 >> 2;
             if (v105 < 0)
@@ -1703,8 +1720,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                 if (v106 < 48)
                     v107 = v106;
             }
-            v108 = D1_U8(v92 + 14);
-            D1_U8(v92 + 6) = v107 + v98;
+            v108 = ft4[28];
+            ft4[20] = v107 + v98;
             v109 = 3 * v108;
             v110 = v109 >> 2;
             if (v109 < 0)
@@ -1719,8 +1736,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                 if (v110 < 48)
                     v111 = v110;
             }
-            v112 = D1_U8(v92 + 22);
-            D1_U8(v92 + 14) = v111 + v98;
+            v112 = ft4[36];
+            ft4[28] = v111 + v98;
             v113 = 3 * v112;
             v114 = v113 >> 2;
             if (v113 < 0)
@@ -1735,8 +1752,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                 if (v114 < 48)
                     v115 = v114;
             }
-            v116 = D1_U8(v92 - 1);
-            D1_U8(v92 + 22) = v115 + v98;
+            v116 = ft4[13];
+            ft4[36] = v115 + v98;
             v117 = 3 * (v116 - 32);
             v118 = v117 >> 2;
             if (v117 < 0)
@@ -1751,8 +1768,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                 if (v118 < 48)
                     v119 = v118;
             }
-            v120 = D1_U8(v92 + 7);
-            D1_U8(v92 - 1) = v119 + v99;
+            v120 = ft4[21];
+            ft4[13] = v119 + v99;
             v121 = 3 * (v120 - 32);
             v122 = v121 >> 2;
             if (v121 < 0)
@@ -1767,8 +1784,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                 if (v122 < 48)
                     v123 = v122;
             }
-            v124 = D1_U8(v92 + 15);
-            D1_U8(v92 + 7) = v123 + v99;
+            v124 = ft4[29];
+            ft4[21] = v123 + v99;
             v125 = 3 * (v124 - 32);
             v126 = v125 >> 2;
             if (v125 < 0)
@@ -1783,8 +1800,8 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                 if (v126 < 48)
                     v127 = v126;
             }
-            v128 = D1_U8(v92 + 23);
-            D1_U8(v92 + 15) = v127 + v99;
+            v128 = ft4[37];
+            ft4[29] = v127 + v99;
             v129 = 3 * (v128 - 32);
             v130 = v129 >> 2;
             if (v129 < 0)
@@ -1799,13 +1816,13 @@ sint32 sub_8003132C(uint32 object, uint32 flags)
                 if (v130 < 48)
                     v131 = v130;
             }
-            D1_U8(v92 + 23) = v131 + v99;
+            ft4[37] = v131 + v99;
         LABEL_197:
             v95 = v11 & 0xA0;
             goto LABEL_198;
         }
     LABEL_455:
-        result = ++v339 < 4;
-    } while (v339 < 4);
+        result = ++part_index < 4;
+    } while (part_index < 4);
     return result;
 }

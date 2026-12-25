@@ -1,16 +1,18 @@
 #include "draft_signatures.h"
+#include "game_race_scene_packets.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-extern uint32 sub_8003B898(void);
-void sub_8004171C(uint32 object, sint32 maximum);
-uint32 sub_80042924(uint32 bytes, uint32 owner);
-void sub_80042B3C(uint32 buffer);
-void game_800AA078(uint32 records);
-void game_800AB380(uint32 object);
-void game_800AB0D8(uint32 object);
-void game_800AE264(uint32 object);
+extern uint32 camera_scale_matrices(void);
+static void circuit_draw_visible_model(MODEL_MESH object, sint32 maximum);
+SCENE_STATE scene;
+SCENE_OBJECT scene_objects[SCENE_OBJECT_CAPACITY];
+
+static void scene_spawn_objects(const CIRCUIT_SLOT *slot);
+static void scene_measure_object(SCENE_OBJECT *entry, const SCENE_MODEL *model);
+static void align_ground(SCENE_OBJECT *entry);
 
 static sint32 scene_div(sint32 first, sint32 second)
 {
@@ -25,76 +27,116 @@ static sint32 scene_remainder(sint32 first, sint32 second)
     return first % second;
 }
 
-void game_800B8DB8(uint32 port, sint32 track, sint32 progress)
+typedef struct CIRCUIT_SPAWN
 {
-    sint32 sections = scene_div((sint32)(r_u32(0x800653A4u) + 11u), 12);
+    uint16 identity;
+    sint16 section;
+    uint8 kind, range, mass, mask, behavior, angle;
+    uint16 reserved;
+    sint32 position[3];
+} CIRCUIT_SPAWN;
+
+typedef struct CIRCUIT_DIRECTORY
+{
+    uint32 count;
+    CIRCUIT_SPAWN spawn[30];
+} CIRCUIT_DIRECTORY;
+
+typedef char CIRCUIT_DIRECTORY_SIZE_CHECK[sizeof(CIRCUIT_DIRECTORY) == 724 ? 1 : -1];
+
+static MODEL_MESH circuit_model(const STREAM_BUFFER *section, uint32 index)
+{
+    const CIRCUIT_DIRECTORY *directory = (const CIRCUIT_DIRECTORY *)section->data;
+    const uint8 *offsets = section->data + sizeof(*directory);
+    uint32 start = xport_load_le32(offsets + index * 4u);
+    uint32 end = index + 1u < directory->count ? xport_load_le32(offsets + index * 4u + 4u) : section->bytes;
+    MODEL_MESH model;
+    if (start < sizeof(*directory) + directory->count * 4u || start > end ||
+        end > section->bytes || end - start < sizeof(MODEL_HEADER) || (start & 3u))
+        abort();
+    model.data = section->data + start;
+    model.bytes = end - start;
+    return model;
+}
+
+void circuit_update_sections(uint32 port, sint32 track, sint32 progress)
+{
+    FUNCTION_MARKER(0x800B8DB8u, "GAME.BIN");
+    sint32 wanted[7];
+    sint32 sections = (sint32)circuit_stream.count;
     sint32 center = scene_div((sint32)((uint32)track + 6u), 12);
-    sint32 radius = r_u32(0x80064C14u) ? 2 : 3;
+    sint32 radius = race_config.last_local_player ? 2 : 3;
     sint32 begin = center - radius, end = center + radius, section, i, count = 0;
-    uint32 slot_base = 0x800C7DB0u + port * 12u;
-    sint32 distance = (sint32)r_u32(0x800BFAD8u);
-    w_u16(0x800C7DA8u + port * 2u, (uint16)((uint32)progress - (uint32)distance));
-    w_u16(0x800C7DACu + port * 2u, (uint16)((uint32)progress + (uint32)distance));
+    CIRCUIT_SLOT *slots = circuit_stream.slots[port];
+    sint32 distance = (sint32)circuit_stream.distance;
+    circuit_stream.first[port] = (uint16)((uint32)progress - (uint32)distance);
+    circuit_stream.last[port] = (uint16)((uint32)progress + (uint32)distance);
     progress = (sint32)((uint32)progress - 36u);
     if (begin < 0)
         begin = scene_remainder(begin, sections) + sections;
     end = scene_remainder((sint32)((uint32)end + 1u), sections);
     for (section = begin; section != end; section = scene_remainder(section + 1, sections))
     {
-        w_u32(0x800C7D68u + (uint32)count * 4u, (uint32)section);
-        ++count;
+        if (count >= 7 || (uint32)section >= circuit_stream.count)
+            abort();
+        wanted[count++] = section;
     }
-    for (i = 0; i < (sint32)r_u32(0x800C7D60u); ++i)
+    for (i = 0; i < (sint32)circuit_stream.slot_count; ++i)
     {
-        uint32 slot = slot_base + (uint32)i * 24u, state = r_u8(slot + 8u);
+        CIRCUIT_SLOT *slot = &slots[i];
+        uint8 state = slot->state;
         if (state == 3u)
-            w_u8(slot + 8u, 0u);
+            slot->state = 0u;
         if (state == 2u)
         {
             sint32 j, found = 0;
             for (j = 0; j < count; ++j)
-                if ((sint16)r_u16(slot + 6u) == (sint32)r_u32(0x800C7D68u + (uint32)j * 4u))
+            {
+                if (slot->section == wanted[j])
                     ++found;
+            }
             if (!found)
-                w_u8(slot + 8u, 3u);
+                slot->state = 3u;
         }
     }
     for (section = begin; section != end; section = scene_remainder(section + 1, sections), progress = (sint32)((uint32)progress + 12u))
     {
         sint32 free_slot = -1, present = 0, selected;
-        for (i = 0; i < (sint32)r_u32(0x800C7D60u); ++i)
+        for (i = 0; i < (sint32)circuit_stream.slot_count; ++i)
         {
-            uint32 slot = slot_base + (uint32)i * 24u;
-            if (!r_u8(slot + 8u) && free_slot == -1)
+            const CIRCUIT_SLOT *slot = &slots[i];
+            if (!slot->state && free_slot == -1)
                 free_slot = i;
-            if ((sint16)r_u16(slot + 6u) == section && r_u8(slot + 8u) == 2u)
+            if (slot->section == section && slot->state == 2u)
                 ++present;
         }
         selected = present ? -1 : free_slot;
         if (selected != -1)
         {
-            uint32 slot = slot_base + (uint32)selected * 24u, source, size, buffer;
-            if (r_u8(slot + 8u))
+            CIRCUIT_SLOT *slot = &slots[selected];
+            const RNC_RECORD *record = &circuit_stream.sections[section];
+            uint32 size;
+            if (slot->state)
                 continue;
-            buffer = r_u32(slot);
-            if (buffer)
-                sub_80042B3C(buffer);
-            source = r_u32(r_u32(0x800C7D5Cu) + (uint32)section * 4u + 4u);
-            size = sub_80015150(source);
-            sub_80042924(size, slot);
-            buffer = r_u32(slot);
-            if (!buffer)
+            if (slot->buffer.data)
+                resource_stream_release(&slot->buffer);
+            size = rnc_capacity(record);
+            resource_stream_alloc(size, &slot->buffer);
+            if (!slot->buffer.data)
                 break;
-            w_u8(slot + 8u, 1u);
-            source = r_u32(r_u32(0x800C7D5Cu) + (uint32)section * 4u + 4u);
-            sub_80015074(source, buffer, (sint32)size);
-            w_u8(slot + 8u, 2u);
-            w_u16(slot + 6u, (uint16)section);
-            w_u16(slot + 4u, (uint16)track);
-            game_800AA078(buffer + 4u);
+            slot->state = 1u;
+            rnc_unpack(record, slot->buffer.data, size);
+            slot->buffer.bytes = record->decoded_bytes;
+            if (slot->buffer.bytes < sizeof(CIRCUIT_DIRECTORY) ||
+                xport_load_le32(slot->buffer.data) > (slot->buffer.bytes - sizeof(CIRCUIT_DIRECTORY)) / 4u)
+                abort();
+            slot->state = 2u;
+            slot->section = (sint16)section;
+            slot->track = (sint16)track;
+            scene_spawn_objects(slot);
             {
-                sint32 length = (sint32)r_u32(0x800653A4u), offset, j;
-                uint32 objects = r_u32(buffer);
+                sint32 length = (sint32)track_world.lap_period, offset, j;
+                uint32 objects = ((const CIRCUIT_DIRECTORY *)slot->buffer.data)->count;
                 if (progress < 0)
                 {
                     sint32 magnitude = (sint32)(0u - (uint32)progress);
@@ -104,46 +146,60 @@ void game_800B8DB8(uint32 port, sint32 track, sint32 progress)
                     offset = (sint32)((uint32)scene_div(progress, length) * (uint32)length);
                 for (j = 0; j < (sint32)objects; ++j)
                 {
-                    uint32 object = buffer + r_u32(buffer + 724u + (uint32)j * 4u), axis;
-                    w_u16(object + 6u, (uint16)(r_u16(object + 6u) + (uint32)offset));
-                    for (axis = 0; axis < 3; ++axis)
-                        w_u32(object + 16u + axis * 4u, (uint32)((sint32)r_u32(object + 16u + axis * 4u) / 256));
+                    MODEL_MESH model = circuit_model(&slot->buffer, (uint32)j);
+                    MODEL_HEADER *header = (MODEL_HEADER *)model.data;
+                    scene_validate_packed(model);
+                    header->lod_word += (uint32)offset << 16;
+                    header->pos.x /= 256;
+                    header->pos.y /= 256;
+                    header->pos.z /= 256;
                 }
             }
         }
     }
 }
 
-void game_800B9374(uint32 port)
+void circuit_draw_sections(uint32 port)
 {
+    FUNCTION_MARKER(0x800B9374u, "GAME.BIN");
     sint32 translation[3];
     uint32 axis, i;
     for (axis = 0; axis < 3; ++axis)
-        translation[axis] = (sint32)r_u32(0x80081BB8u + axis * 4u);
-    w_u32(0x80065170u, 0u);
-    w_u32(0x80065134u, 0u);
-    for (axis = 0; axis < 3; ++axis)
-        w_u32(0x80081BB8u + axis * 4u, (uint32)(translation[axis] >> 2));
-    sub_8003B898();
-    for (axis = 0; axis < 5; ++axis)
-        xport_gte_write_control(axis, r_u32(0x80081BA4u + axis * 4u));
-    for (i = 0; i < r_u32(0x800C7D60u) && (sint32)r_u32(0x800C7D60u) > 0; ++i)
     {
-        uint32 slot = 0x800C7DB0u + port * 12u + i * 24u, buffer = r_u32(slot), count = r_u32(buffer), j;
-        if (r_u8(slot + 8u) != 2u)
+        translation[axis] = (sint32)(uint32)geometry.view_rot.t[axis];
+    }
+    projection_state.coordinate_shift = 0u;
+    projection_state.ot_depth_shift = 0u;
+    for (axis = 0; axis < 3; ++axis)
+    {
+        geometry.view_rot.t[axis] = (sint32)((uint32)(translation[axis] >> 2));
+    }
+    camera_scale_matrices();
+    for (axis = 0; axis < 5; ++axis)
+    {
+        xport_gte_write_control(axis, xport_load_le32((const uint8 *)&geometry.view_rot + 0u + axis * 4u));
+    }
+    for (i = 0; i < circuit_stream.slot_count && (sint32)circuit_stream.slot_count > 0; ++i)
+    {
+        const CIRCUIT_SLOT *slot = &circuit_stream.slots[port][i];
+        uint32 count, j;
+        if (slot->state != 2u)
             continue;
+        count = ((const CIRCUIT_DIRECTORY *)slot->buffer.data)->count;
         for (j = 0; j < count && (sint32)count > 0; ++j)
-            sub_8004171C(buffer + r_u32(buffer + 724u + j * 4u), 16384);
+        {
+            circuit_draw_visible_model(circuit_model(&slot->buffer, j), 16384);
+        }
     }
     for (axis = 0; axis < 3; ++axis)
-        w_u32(0x80081BB8u + axis * 4u, (uint32)translation[axis]);
-    w_u32(0x80065170u, 2u);
-    w_u32(0x80065134u, 2u);
-    sub_8003B898();
+    {
+        geometry.view_rot.t[axis] = (sint32)((uint32)translation[axis]);
+    }
+    projection_state.coordinate_shift = 2u;
+    projection_state.ot_depth_shift = 2u;
+    camera_scale_matrices();
 }
 
-extern void sub_800416E0(uint32 packet);
-extern uint32 scene_800456AC(uint32 packet);
 
 static void scene_rotate_long(const sint32 input[3], sint32 output[3])
 {
@@ -171,20 +227,22 @@ static void scene_rotate_long(const sint32 input[3], sint32 output[3])
         output[axis] = (sint32)(xport_gte_read_data(25u + axis) + ((uint32)rotated_high[axis] << 3));
 }
 
-void sub_8004171C(uint32 object, sint32 maximum)
+static void circuit_draw_visible_model(MODEL_MESH object, sint32 maximum)
 {
     sint32 input[3], output[3], radius, term, side;
+    const MODEL_HEADER *header = (const MODEL_HEADER *)object.data;
     uint32 axis;
-    for (axis = 0; axis < 3; ++axis)
-        input[axis] = (sint32)(r_u32(object + 16u + axis * 4u) - r_u32(0x80081BB8u + axis * 4u));
-    radius = (sint16)r_u16(object + 8u) >> (r_u32(0x80065170u) & 31u);
+    input[0] = (sint32)((uint32)header->pos.x - (uint32)geometry.view_rot.t[0]);
+    input[1] = (sint32)((uint32)header->pos.y - (uint32)geometry.view_rot.t[1]);
+    input[2] = (sint32)((uint32)header->pos.z - (uint32)geometry.view_rot.t[2]);
+    radius = header->radius >> (projection_state.coordinate_shift & 31u);
     scene_rotate_long(input, output);
     if ((sint32)((uint32)output[2] + (uint32)radius) <= 0 || (sint32)((uint32)output[2] - (uint32)radius) >= maximum)
         return;
     for (axis = 0; axis < 2; ++axis)
     {
-        sint32 normal = (sint16)r_u16(axis ? 0x80065562u : 0x80065550u);
-        sint32 depth = (sint16)r_u16(axis ? 0x80065564u : 0x80065554u);
+        sint32 normal = (sint16)(uint16)projection_state.clip_normal[axis ? 1 : 0][axis ? 1 : 0];
+        sint32 depth = (sint16)(uint16)projection_state.clip_normal[axis ? 1 : 0][2];
         term = (sint32)((uint32)output[2] * (uint32)depth);
         side = (sint32)((uint32)output[axis] * (uint32)normal + (uint32)term) >> 12;
         if (side >= radius)
@@ -193,243 +251,159 @@ void sub_8004171C(uint32 object, sint32 maximum)
         if (side >= radius)
             return;
     }
-    w_u32(0x80065548u, (uint32)output[2]);
-    sub_800416E0(object);
+    projection_state.visible_depth = (uint32)output[2];
+    model_draw(object);
 }
 
-uint32 sub_800418B4(uint32 object, sint32 maximum)
+void arena_draw_visible_model(MODEL_MESH object, sint32 maximum)
 {
     sint32 input[3], output[3], radius;
-    uint32 axis, term, side;
-    for (axis = 0; axis < 3; ++axis)
-        input[axis] = (sint32)(r_u32(object + 16 + axis * 4) - r_u32(0x80081BB8 + axis * 4));
-    radius = r_s16(object + 8) >> (r_u32(0x80065170) & 31);
+    const MODEL_HEADER *header = (const MODEL_HEADER *)object.data;
+    uint32 term, side;
+    input[0] = (sint32)((uint32)header->pos.x - (uint32)geometry.view_rot.t[0]);
+    input[1] = (sint32)((uint32)header->pos.y - (uint32)geometry.view_rot.t[1]);
+    input[2] = (sint32)((uint32)header->pos.z - (uint32)geometry.view_rot.t[2]);
+    radius = header->radius >> (projection_state.coordinate_shift & 31u);
     scene_rotate_long(input, output);
     if ((sint32)((uint32)output[2] + (uint32)radius) <= 0)
-        return (uint32)output[2] - (uint32)radius;
+        return;
     if ((sint32)((uint32)output[2] - (uint32)radius) >= maximum)
-        return 0;
-    term = (uint32)output[2] * (uint32)(sint32)r_s16(0x80065554);
-    side = (uint32)output[0] * (uint32)(sint32)r_s16(0x80065550) + term;
+        return;
+    term = (uint32)output[2] * (uint32)(sint32)projection_state.clip_normal[0][2];
+    side = (uint32)output[0] * (uint32)(sint32)projection_state.clip_normal[0][0] + term;
     if (((sint32)side >> 12) >= radius)
-        return 0u - (uint32)output[0];
-    side = (0u - (uint32)output[0]) * (uint32)(sint32)r_s16(0x80065550) + term;
+        return;
+    side = (0u - (uint32)output[0]) * (uint32)(sint32)projection_state.clip_normal[0][0] + term;
     if (((sint32)side >> 12) >= radius)
-        return 0;
-    term = (uint32)output[2] * (uint32)(sint32)r_s16(0x80065564);
-    side = (uint32)output[1] * (uint32)(sint32)r_s16(0x80065562) + term;
+        return;
+    term = (uint32)output[2] * (uint32)(sint32)projection_state.clip_normal[1][2];
+    side = (uint32)output[1] * (uint32)(sint32)projection_state.clip_normal[1][1] + term;
     if (((sint32)side >> 12) >= radius)
-        return 0u - (uint32)output[1];
-    side = (0u - (uint32)output[1]) * (uint32)(sint32)r_s16(0x80065562) + term;
+        return;
+    side = (0u - (uint32)output[1]) * (uint32)(sint32)projection_state.clip_normal[1][1] + term;
     if (((sint32)side >> 12) >= radius)
-        return 0;
-    w_u32(0x80065548, (uint32)output[2]);
-    return scene_800456AC(object);
+        return;
+    projection_state.visible_depth = (uint32)output[2];
+    scene_draw_detail(object);
 }
 
-extern uint32 draft_agent3_missing_8003D9AC(uint32 mode);
 
-uint32 sub_80042924(uint32 bytes, uint32 owner)
+
+
+
+void scene_init_objects(void)
 {
-    uint32 current = r_u32(0x80065594u), units = ((bytes + 15u) >> 4) + 1u;
-    do
-    {
-        uint32 flags = r_u32(current + 12u), available = flags >> 1;
-        if (!(flags & 1u) && (sint32)available >= (sint32)units)
-        {
-            uint32 allocated = current;
-            if (available != units)
-            {
-                uint32 remaining = (available - units) * 2u, next = r_u32(current);
-                allocated = current + remaining * 8u;
-                w_u32(current + 12u, remaining);
-                w_u32(allocated + 4u, current);
-                w_u32(allocated, next);
-                w_u32(current, allocated);
-                w_u32(r_u32(allocated) + 4u, allocated);
-                w_u32(allocated + 12u, units * 2u | 1u);
-                w_u32(allocated + 8u, owner);
-            }
-            else
-            {
-                w_u32(current + 12u, flags | 1u);
-                w_u32(current + 8u, owner);
-            }
-            w_u32(0x80065594u, current);
-            w_u32(0x800655A0u, r_u32(0x800655A0u) - units * 16u);
-            w_u32(owner, allocated + 16u);
-            w_u32(0x8006518Cu, 0u);
-            return allocated + 16u;
-        }
-        current = r_u32(current);
-    } while (current != r_u32(0x80065594u));
-    if (r_u32(0x8006518Cu))
-    {
-        w_u32(0x8006518Cu, 0u);
-        w_u32(owner, 0u);
-        return 1u;
-    }
-    w_u32(0x8006518Cu, 1u);
-    w_u32(0x80065188u, r_u32(0x80065188u) + 1u);
-    draft_agent1_missing_diagnostic("%s", (const char *)psx_addr(0x800123DCu, 1u));
-    draft_agent3_missing_8003D9AC(0u);
-    {
-        uint32 destination = r_u32(0x80065590u), source = destination, previous = 0u, next;
-        do
-        {
-            uint32 flags = r_u32(source + 12u);
-            next = r_u32(source);
-            if (flags & 1u)
-            {
-                if (source != destination)
-                {
-                    uint32 length = (flags >> 1) * 16u, i;
-                    for (i = 0; i < length; ++i)
-                        w_u8(destination + i, r_u8(source + i));
-                    w_u32(destination, destination + (r_u32(destination + 12u) >> 1) * 16u);
-                    w_u32(r_u32(destination + 8u), destination + 16u);
-                }
-                w_u32(destination + 4u, previous);
-                previous = destination;
-                destination += (r_u32(destination + 12u) >> 1) * 16u;
-            }
-            source = next;
-        } while (source != r_u32(0x80065590u));
-        w_u32(destination, source);
-        w_u32(destination + 4u, previous);
-        w_u32(0x80065594u, destination);
-        w_u32(destination + 12u, r_u32(destination + 12u) & ~1u);
-        w_u32(destination + 12u, ((r_u32(0x80065598u) - (destination - source)) >> 4) * 2u);
-        w_u32(source + 4u, destination);
-    }
-    {
-        uint32 result = sub_80042924(bytes, owner);
-        w_u32(0x8006518Cu, 0u);
-        return result;
-    }
+    FUNCTION_MARKER(0x800AA450u, "GAME.BIN");
+    uint32 mode = game_selection.mode;
+    memset(&scene, 0, sizeof(scene));
+    memset(scene_objects, 0, sizeof(scene_objects));
+    scene.spawn_mask = mode - 1u < 2u ? 0u : game_settings.powerups_enabled ? 3u : 2u;
 }
-
-void sub_80042B3C(uint32 buffer)
-{
-    uint32 block = buffer - 16u, flags = r_u32(buffer - 4u) & ~1u, next = r_u32(block), previous = r_u32(block + 4u);
-    w_u32(block + 12u, flags);
-    w_u32(0x80065594u, previous);
-    w_u32(0x800655A0u, r_u32(0x800655A0u) + (flags << 3));
-    if (!(r_u32(next + 12u) & 1u) && block < next)
-    {
-        uint32 joined = ((r_u32(block + 12u) >> 1) + (r_u32(next + 12u) >> 1)) * 2u;
-        w_u32(block + 12u, (r_u32(block + 12u) & 1u) | joined);
-        w_u32(r_u32(next) + 4u, block);
-        w_u32(block, r_u32(r_u32(block)));
-    }
-    previous = r_u32(block + 4u);
-    if (!(r_u32(previous + 12u) & 1u) && previous < block)
-    {
-        uint32 joined = ((r_u32(previous + 12u) >> 1) + (r_u32(block + 12u) >> 1)) * 2u;
-        w_u32(previous + 12u, joined);
-        w_u32(r_u32(block) + 4u, r_u32(block + 4u));
-        w_u32(r_u32(block + 4u), r_u32(block));
-    }
-}
-
-extern uint32 game_800AE420(uint32 track);
-extern uint32 sub_8002C188(uint32 state, uint32 position);
 
 static sint32 scene_free_object(void)
 {
     uint32 i;
-    for (i = 0; i < 30; ++i)
-        if (!r_u8(0x800C449Fu + i * 300u))
+    for (i = 0; i < SCENE_OBJECT_CAPACITY; ++i)
+    {
+        if (!scene_objects[i].active_flags)
             return (sint32)i;
-    draft_agent1_missing_diagnostic("%s", (const char *)psx_addr(0x8008BB60u, 1u));
+    }
+    draft_agent1_missing_diagnostic("%s", "Create free object error\n");
     return -1;
 }
 
-void game_800AA078(uint32 records)
+static void scene_spawn_objects(const CIRCUIT_SLOT *slot)
 {
-    uint32 record, index;
-    for (index = 0, record = records; index < 30; ++index, record += 24u)
+    FUNCTION_MARKER(0x800AA078u, "GAME.BIN");
+    uint32 index;
+    for (index = 0; index < 30u; ++index)
     {
-        uint32 identity = r_u16(record), i, blocked = 0u;
+        const CIRCUIT_SPAWN *record = &((const CIRCUIT_DIRECTORY *)slot->buffer.data)->spawn[index];
+        uint32 identity = record->identity, i, blocked = 0u;
         sint32 free_index;
-        uint32 object, kind, bytes, source, buffer;
+        uint32 kind;
+        const SCENE_MODEL *model;
         if (!identity)
             continue;
-        if (r_u8(0x800C42B0u + identity))
+        if (identity >= SCENE_ID_COUNT || scene.hit[identity])
             continue;
         for (i = 0; i < 30; ++i)
-            if (r_u8(0x800C449Fu + i * 300u) && r_u8(0x800C44A2u + i * 300u) == identity)
+        {
+            if (scene_objects[i].active_flags && scene_objects[i].identity == identity)
             {
-                draft_agent1_missing_diagnostic((const char *)psx_addr(0x8008BB20u, 1u), identity);
+                draft_agent1_missing_diagnostic("Create Ok error\n", identity);
                 blocked = 1u;
                 break;
             }
-        if (blocked || !(r_u8(0x800C42ACu) & r_u8(record + 7u)))
+        }
+        if (blocked || !(scene.spawn_mask & record->mask))
             continue;
         free_index = scene_free_object();
         if (free_index == -1)
             continue;
-        object = 0x800C4378u + (uint32)free_index * 300u;
-        kind = (r_u8(record + 4u) & 15u) * 4u;
-        bytes = r_u32(0x800C426Cu + kind);
-        source = r_u32(r_u32(0x800651F0u) + kind + 12u);
-        sub_80042924(bytes, object + 120u);
-        buffer = r_u32(object + 120u);
-        if (!buffer)
+        kind = record->kind & 15u;
+        model = level_models.objects + kind;
+        if (!model->data || xport_load_le16(model->data + 10u) != 1u)
+            abort();
+        SCENE_OBJECT *entry = &scene_objects[free_index];
+        memset(entry, 0, sizeof(*entry));
+        resource_stream_alloc(model->bytes, &entry->model);
+        if (!entry->model.data)
         {
-            draft_agent1_missing_diagnostic("%s", (const char *)psx_addr(0x8008BB34u, 1u));
+            draft_agent1_missing_diagnostic("%s", "Create free mem error\n");
             continue;
         }
-        for (i = 0; i < 300; ++i)
-            w_u8(object + i, 0u);
-        w_u32(object + 120u, buffer);
-        w_u8(object + 296u, r_u8(record + 8u));
-        w_u8(object + 292u, r_u8(record + 4u));
-        for (i = 0; i < bytes; ++i)
-            w_u8(buffer + i, r_u8(source + i));
-        w_u8(object + 298u, r_u16(record));
-        w_u32(object + 12u, r_u32(record + 12u));
-        w_u32(object + 16u, r_u32(record + 16u));
-        w_u32(object + 20u, r_u32(record + 20u));
-        w_u8(object + 297u, 0u);
-        w_u8(object + 295u, 1u);
-        w_u32(object + 88u, (uint32)r_u8(record + 9u) << 12);
-        w_u16(object + 288u, (uint16)((uint32)r_u8(record + 6u) << 2));
-        w_u16(object + 2u, (uint16)game_800AE420((uint32)(sint32)(sint16)r_u16(record + 2u)));
-        w_u16(object, r_u16(record + 2u));
-        w_u16(object + 4u, r_u16(object + 2u));
-        w_u8(object + 299u, 0u);
-        w_u16(object + 290u, r_u8(record + 5u));
-        draft_agent1_missing_diagnostic((const char *)psx_addr(0x8008BB4Cu, 1u), (sint16)r_u16(object + 2u), (sint16)r_u16(object));
-        game_800AB380(object);
-        w_u16(r_u32(object + 120u) + 8u, (uint16)r_u32(object + 116u));
+        /* allocating the model can relocate this section */
+        record = &((const CIRCUIT_DIRECTORY *)slot->buffer.data)->spawn[index];
+        entry->behavior = record->behavior;
+        entry->kind = record->kind;
+        memcpy(entry->model.data, model->data, model->bytes);
+        entry->identity = (uint8)identity;
+        entry->distance = 0u;
+        entry->position[0] = record->position[0];
+        entry->position[1] = record->position[1];
+        entry->position[2] = record->position[2];
+        entry->moving = 0u;
+        entry->active_flags = 1u;
+        entry->angles[1] = (sint32)record->angle << 12;
+        entry->mass = (sint16)(record->mass << 2);
+        entry->track.section = record->section;
+        entry->track.next_section = (sint16)track_map_section((uint32)(sint32)entry->track.section);
+        entry->track.progress = entry->track.next_section;
+        entry->release_ticks = 0u;
+        entry->update_range = record->range;
+        draft_agent1_missing_diagnostic("Model Create %d,%d\n", entry->track.next_section, entry->track.section);
+        scene_measure_object(entry, model);
+        ((MODEL_HEADER *)entry->model.data)->radius = (sint16)entry->radius;
         {
-            sint32 track = (sint16)r_u16(object + 4u), length = (sint32)r_u32(0x800653A4u);
+            sint32 track = entry->track.progress, length = (sint32)track_world.lap_period;
             sint32 remainder = scene_remainder(track, length);
             if (track < 0)
                 remainder = (sint32)((uint32)remainder + (uint32)length);
-            w_u16(object + 2u, (uint16)remainder);
+            entry->track.next_section = (sint16)remainder;
         }
-        game_800AB0D8(object);
+        scene_integrate_object(entry);
         for (i = 0; i < 4; ++i)
-            sub_8002C188(object, object + 12u);
-        game_800AE264(object);
-        w_u32(0x800C4268u, r_u32(0x800C4268u) + 1u);
+        {
+            track_find(&entry->track, entry->position);
+        }
+        align_ground(entry);
+        ++scene.active_count;
     }
 }
 
-extern uint32 dr_track_height(const uint8 *state, const sint32 *position, sint32 *height);
-extern uint32 dr_track_normal(const uint8 *state, const sint32 *position, sint16 *normal);
 extern sint32 draft_agent3_missing_800437EC(uint32 angle);
 extern sint32 draft_agent3_missing_8004388C(uint32 angle);
 
-void game_800AB380(uint32 object)
+static void scene_measure_object(SCENE_OBJECT *entry, const SCENE_MODEL *model)
 {
-    uint32 model = r_u32(object + 120u), vertices = model + r_u32(model + 44u), i;
-    sint32 count = (sint16)r_u16(model + 14u), width = 0, depth = 0, top = 0, bottom = 0;
+    FUNCTION_MARKER(0x800AB380u, "GAME.BIN");
+    const uint8 *vertices = model->data + sizeof(MODEL_HEADER);
+    uint32 i;
+    sint32 count = (sint16)xport_load_le16(model->data + 14u), width = 0, depth = 0, top = 0, bottom = 0;
     for (i = 0; i < (uint32)count && count > 0; ++i)
     {
-        sint32 x = (sint16)r_u16(vertices + i * 8u), y = (sint16)r_u16(vertices + i * 8u + 2u), z = (sint16)r_u16(vertices + i * 8u + 4u);
+        sint32 x = (sint16)xport_load_le16(vertices + i * 8u), y = (sint16)xport_load_le16(vertices + i * 8u + 2u), z = (sint16)xport_load_le16(vertices + i * 8u + 4u);
         if (width < x)
             width = x;
         if (width < -x)
@@ -445,84 +419,85 @@ void game_800AB380(uint32 object)
     }
     for (i = 0; i < 8; ++i)
     {
-        uint32 corner = object + 220u + i * 8u;
-        w_u16(corner, (uint16)((i & 1u) ? width : -width));
-        w_u16(corner + 2u, (uint16)((i & 4u) ? top : bottom));
-        w_u16(corner + 4u, (uint16)((i & 2u) ? -depth : depth));
+        entry->corners[i].vx = (sint16)((i & 1u) ? width : -width);
+        entry->corners[i].vy = (sint16)((i & 4u) ? top : bottom);
+        entry->corners[i].vz = (sint16)((i & 2u) ? -depth : depth);
     }
-    w_u32(object + 116u, sub_8003B674((uint32)width * (uint32)width + (uint32)top * (uint32)top + (uint32)depth * (uint32)depth));
+    entry->radius = sub_8003B674((uint32)width * (uint32)width + (uint32)top * (uint32)top + (uint32)depth * (uint32)depth);
 }
 
-void game_800AB0D8(uint32 object)
+void scene_integrate_object(SCENE_OBJECT *entry)
 {
+    FUNCTION_MARKER(0x800AB0D8u, "GAME.BIN");
     uint32 i, axis;
-    sint32 factor = (sint32)r_u32(0x800651C4u);
-    MATRIX *matrix = (MATRIX *)psx_addr(object + 52u, 32u);
+    sint32 factor = (sint32)race_clock.step;
+    MATRIX *matrix = &entry->transform;
     for (i = 0; i < 3; ++i)
     {
-        uint32 address = object + 84u + i * 4u;
-        sint32 product = (sint32)(r_u32(object + 104u + i * 4u) * (uint32)factor);
-        w_u32(address, r_u32(address) + (uint32)(product / 256));
+        sint32 product = (sint32)((uint32)entry->angular_velocity[i] * (uint32)factor);
+        entry->angles[i] = (sint32)((uint32)entry->angles[i] + (uint32)(product / 256));
     }
     for (i = 0; i < 3; ++i)
     {
-        uint32 address = object + 12u + i * 4u;
-        sint32 product = (sint32)(r_u32(object + 24u + i * 4u) * (uint32)factor);
-        w_u32(address, r_u32(address) + (uint32)(product / 256));
+        sint32 product = (sint32)((uint32)entry->velocity[i] * (uint32)factor);
+        entry->position[i] = (sint32)((uint32)entry->position[i] + (uint32)(product / 256));
     }
     for (i = 0; i < 3; ++i)
     {
-        w_u16(object + 96u + i * 2u, (uint16)((sint32)r_u32(object + 84u + i * 4u) >> 8));
-        w_u32(object + 72u + i * 4u, (uint32)((sint32)r_u32(object + 12u + i * 4u) >> 8));
+        entry->rotation[i] = (sint16)(entry->angles[i] >> 8);
+        matrix->t[i] = entry->position[i] >> 8;
     }
-    sub_8002C188(object, object + 12u);
+    track_find(&entry->track, entry->position);
     {
-        sint32 progress = (sint16)r_u16(object + 4u), length = (sint32)r_u32(0x800653A4u);
+        sint32 progress = entry->track.progress, length = (sint32)track_world.lap_period;
         sint32 remainder = scene_remainder(progress, length);
         if (progress < 0)
             remainder = (sint32)((uint32)remainder + (uint32)length);
-        w_u16(object + 2u, (uint16)remainder);
+        entry->track.next_section = (sint16)remainder;
     }
-    sub_8003C960((sint16 *)matrix->m, (const sint16 *)psx_addr(object + 96u, 6u));
+    sub_8003C960((sint16 *)matrix->m, entry->rotation);
     SetRotMatrix(matrix);
     SetTransMatrix(matrix);
     for (i = 0; i < 8; ++i)
     {
-        uint32 corner = object + 220u + i * 8u, output = object + 124u + i * 12u;
-        xport_gte_write_data(0u, r_u32(corner));
-        xport_gte_write_data(1u, r_u32(corner + 4u));
+        const SVECTOR *corner = &entry->corners[i];
+        xport_gte_write_data(0u, (uint16)corner->vx | ((uint32)(uint16)corner->vy << 16));
+        xport_gte_write_data(1u, (uint16)corner->vz);
         xport_gte_execute(0x480012u);
         for (axis = 0; axis < 3; ++axis)
-            w_u32(output + axis * 4u, xport_gte_read_data(25u + axis) << 8);
+        {
+            entry->world_corners[i][axis] = (sint32)(xport_gte_read_data(25u + axis) << 8);
+        }
     }
 }
 
-void game_800AE264(uint32 object)
+static void align_ground(SCENE_OBJECT *entry)
 {
     sint32 sum = 0, height, normal_x, normal_z, cosine, sine;
     uint32 i;
     sint16 normal[3];
     for (i = 0; i < 4; ++i)
     {
-        uint32 state = 0x800C4218u + i * 10u, position = object + 124u + i * 12u;
-        w_u8(state + 8u, r_u8(object + 8u));
-        w_u16(state, r_u16(object));
-        sub_8002C188(state, position);
-        dr_track_height((const uint8 *)psx_addr(state, 10u), (const sint32 *)psx_addr(position, 12u), (sint32 *)psx_addr(0x800C08D8u + i * 4u, 4u));
-        height = (sint32)r_u32(0x800C08D8u + i * 4u);
+        TRACK_LOCATION *state = track_samples.location + i;
+        state->lane = entry->track.lane;
+        state->section = entry->track.section;
+        const sint32 *position = entry->world_corners[i];
+        track_find(state, position);
+        track_height(state, position, &track_samples.height[i]);
+        height = track_samples.height[i];
         sum = (sint32)((uint32)sum + (uint32)height);
     }
-    w_u32(object + 16u, (uint32)(sum / 4) - ((uint32)(sint32)(sint16)r_u16(object + 222u) << 8));
-    cosine = draft_agent3_missing_800437EC((uint32)(sint32)(sint16)r_u16(object + 98u));
-    sine = draft_agent3_missing_8004388C((uint32)(sint32)(sint16)r_u16(object + 98u));
-    if (!dr_track_normal((const uint8 *)psx_addr(object, 10u), (const sint32 *)psx_addr(object + 12u, 12u), normal))
+    entry->position[1] = (sint32)((uint32)(sum / 4) - ((uint32)(sint32)entry->corners[0].vy << 8));
+    cosine = draft_agent3_missing_800437EC((uint32)(sint32)entry->rotation[1]);
+    sine = draft_agent3_missing_8004388C((uint32)(sint32)entry->rotation[1]);
+    if (!track_normal(&entry->track, entry->position, normal))
     {
         /* Original normal output is undefined for unsupported track cell types */
-        draft_agent1_missing_diagnostic("Undefined scene normal object=%08X\n", object);
+        draft_agent1_missing_diagnostic("Undefined scene normal slot=%u\n", (uint32)(entry - scene_objects));
         abort();
     }
     normal_x = (sint32)((uint32)(sint32)normal[0] * (uint32)cosine - (uint32)(sint32)normal[2] * (uint32)sine) / 4096;
     normal_z = (sint32)((uint32)(sint32)normal[0] * (uint32)sine + (uint32)(sint32)normal[2] * (uint32)cosine) / 4096;
-    w_u32(object + 84u, (uint32)(sint32)(sint16)normal_x << 8);
-    w_u32(object + 92u, (uint32)(sint32)(sint16)normal_z << 8);
+    entry->angles[0] = (sint32)((uint32)(sint32)(sint16)normal_x << 8);
+    entry->angles[2] = (sint32)((uint32)(sint32)(sint16)normal_z << 8);
 }

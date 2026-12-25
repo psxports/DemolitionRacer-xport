@@ -2,18 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-void sub_80042B3C(uint32 buffer);
 extern uint32 draft_agent3_missing_8003D9AC(uint32 mode);
-#define R32(a) (*(uint32 *)psx_addr((a), 4u))
-#define R16(a) (*(uint16 *)psx_addr((a), 2u))
-#define R8(a) (*(uint8 *)psx_addr((a), 1u))
-
-static void render_pending(uint32 target, uint32 object, uint32 second)
-{
-    /* TODO: Translate this complete original callee when reached */
-    draft_agent1_missing_diagnostic("Untranslated frame render %08X(%08X,%08X)\n", target, object, second);
-    abort();
-}
 
 static sint32 render_rem(uint32 value, uint32 divisor)
 {
@@ -24,17 +13,17 @@ static sint32 render_rem(uint32 value, uint32 divisor)
     return (sint32)value % (sint32)divisor;
 }
 
-static sint32 render_distance(uint32 object, int nearest)
+static sint32 render_distance(const SCENE_OBJECT *entry, int nearest)
 {
-    uint32 length = R32(0x800653A4u), triple = length * 3u;
+    uint32 length = track_world.lap_period, triple = length * 3u;
     uint32 bias = (uint32)((sint32)(triple + (triple >> 31)) >> 1);
     sint32 half = (sint32)length / 2;
-    sint32 distance = (sint32)((uint32)render_rem((uint32)(sint32)(sint16)R16(0x80066D6Eu) - (uint32)(sint32)(sint16)R16(object + 2u) + bias, length) - (uint32)half);
+    sint32 distance = (sint32)((uint32)render_rem((uint32)(sint32)(sint16)(uint16)vehicle_track[0u].next_section - (uint32)(sint32)entry->track.next_section + bias, length) - (uint32)half);
     if (distance < 0)
         distance = (sint32)(0u - (uint32)distance);
-    if (R32(0x80064C14u))
+    if (race_config.last_local_player)
     {
-        sint32 other = (sint32)((uint32)render_rem((uint32)(sint32)(sint16)R16(0x80067126u) - (uint32)(sint32)(sint16)R16(object + 2u) + bias, length) - (uint32)half);
+        sint32 other = (sint32)((uint32)render_rem((uint32)(sint32)(sint16)(uint16)vehicle_track[1u].next_section - (uint32)(sint32)entry->track.next_section + bias, length) - (uint32)half);
         if (other < 0)
             other = (sint32)(0u - (uint32)other);
         if (!nearest || other < distance)
@@ -43,76 +32,80 @@ static sint32 render_distance(uint32 object, int nearest)
     return distance;
 }
 
-void game_800AA78C(void)
+void scene_update_objects(void)
 {
+    FUNCTION_MARKER(0x800AA78Cu, "GAME.BIN");
     uint32 index;
-    for (index = 0u; index < 30u; ++index)
+    for (index = 0u; index < SCENE_OBJECT_CAPACITY; ++index)
     {
-        uint32 object = 0x800C4378u + index * 300u;
+        SCENE_OBJECT *entry = &scene_objects[index];
         sint32 distance;
-        if (!R8(object + 295u))
+        if (!entry->active_flags)
             continue;
-        if (R8(object + 299u))
+        if (entry->release_ticks)
         {
-            R8(object + 299u) = (uint8)(R8(object + 299u) - 1u);
-            if (R8(object + 299u))
+            entry->release_ticks = (uint8)(entry->release_ticks - 1u);
+            if (entry->release_ticks)
                 return;
-            sub_80042B3C(R32(object + 120u));
-            R8(object + 295u) = 0u;
-            --R32(0x800C4268u);
+            resource_stream_release(&entry->model);
+            entry->active_flags = 0u;
+            --scene.active_count;
             return;
         }
-        distance = render_distance(object, 0);
+        distance = render_distance(entry, 0);
         if (distance >= 61)
         {
-            if (!R8(object + 299u))
-                R8(object + 299u) = 4u;
+            if (!entry->release_ticks)
+                entry->release_ticks = 4u;
             return;
         }
-        R16(object + 284u) = (uint16)distance;
-        if (distance < (sint16)R16(object + 290u) + 8 && R8(object + 297u) == 1u)
+        entry->distance = (uint16)distance;
+        if (distance < (sint16)entry->update_range + 8 && entry->moving == 1u)
         {
-            static const uint32 fields[5] = {24u, 32u, 104u, 108u, 112u};
+            sint32 *fields[5] = {&entry->velocity[0], &entry->velocity[2], &entry->angular_velocity[0], &entry->angular_velocity[1], &entry->angular_velocity[2]};
             uint32 i;
-            game_800AADF4(object);
-            game_800AE020(object);
-            game_800AB0D8(object);
+            scene_resolve_wall(entry);
+            scene_resolve_ground(entry);
+            scene_integrate_object(entry);
             for (i = 0; i < 5u; ++i)
             {
-                uint32 value = R32(object + fields[i]), damped = value * 250u;
+                uint32 value = (uint32)*fields[i], damped = value * 250u;
                 if ((sint32)damped < 0)
                     damped += 4095u;
-                R32(object + fields[i]) = value - (uint32)((sint32)damped >> 12);
+                *fields[i] = (sint32)(value - (uint32)((sint32)damped >> 12));
             }
-            R32(object + 28u) -= 3000u;
+            entry->velocity[1] = (sint32)((uint32)entry->velocity[1] - 3000u);
         }
     }
 }
 
-void game_800AA544(void)
+void scene_draw_objects(void)
 {
+    FUNCTION_MARKER(0x800AA544u, "GAME.BIN");
     uint32 index;
     sub_8003C0B4(128u, 128u, 128u);
-    for (index = 0u; index < 30u; ++index)
+    for (index = 0u; index < SCENE_OBJECT_CAPACITY; ++index)
     {
-        uint32 object = 0x800C4378u + index * 300u, model;
-        if (!R8(object + 295u) || R8(object + 299u))
+        SCENE_OBJECT *entry = &scene_objects[index];
+        MODEL_HEADER *header;
+        if (!entry->active_flags || entry->release_ticks)
             continue;
         {
-            sint32 distance = render_distance(object, 1);
-            R16(object + 290u) = 20u;
+            sint32 distance = render_distance(entry, 1);
+            entry->update_range = 20u;
             if (distance >= 20)
                 continue;
         }
-        model = R32(object + 120u);
-        R32(model + 16u) = R32(object + 12u);
-        R32(model + 20u) = R32(object + 16u);
-        R32(model + 24u) = R32(object + 20u);
-        R8(object + 295u) |= 128u;
-        if (sub_8003D188(model))
+        header = (MODEL_HEADER *)entry->model.data;
+        header->pos.x = entry->position[0];
+        header->pos.y = entry->position[1];
+        header->pos.z = entry->position[2];
+        entry->active_flags |= 128u;
+        if (model_visible(&header->pos, &header->center, header->radius))
         {
-            sub_8003CED8((const MATRIX *)psx_addr(object + 52u, sizeof(MATRIX)), model);
-            sub_800416E0(model);
+            MODEL_MESH mesh = {entry->model.data, entry->model.bytes};
+            geometry_set_object_view(&entry->transform, &header->pos);
+            model_draw_mesh(mesh);
         }
     }
 }
@@ -158,36 +151,34 @@ void dr_race_quaternion_matrix(const sint16 *quaternion, MATRIX *matrix)
     memset((uint8 *)matrix + 18u, 0, 2u);
 }
 
-static void render_quaternion(uint32 quaternion, MATRIX *matrix)
+void debris_draw(uint32 port)
 {
-    dr_race_quaternion_matrix((const sint16 *)psx_addr(quaternion, 8u), matrix);
-}
-
-void game_8008F784(uint32 port)
-{
+    FUNCTION_MARKER(0x8008F784u, "GAME.BIN");
     uint32 index, started = 0u;
-    for (index = 0u; index < 10u; ++index)
+    for (index = 0u; index < DEBRIS_CAPACITY; ++index)
     {
-        uint32 object = R32(0x800BFF50u + index * 4u), model;
+        const DEBRIS_PART *part = &debris_parts[index];
+        MODEL_MESH model;
         MATRIX matrix;
-        if (!object || R8(object + 156u) != 1u)
+        if (part->state != DEBRIS_ACTIVE)
             continue;
         if (!started)
         {
-            game_8009E320(0x80066D14u + port * 952u);
+            vehicle_apply_lighting(port);
             started = 1u;
         }
-        model = R32(object + 92u);
-        if (!model)
+        model = part->model;
+        if (!model.data)
             continue;
-        R32(model + 16u) = R32(object + 40u);
-        R32(model + 20u) = R32(object + 44u);
-        R32(model + 24u) = R32(object + 48u);
-        if (!sub_8003D188(model))
+        MODEL_HEADER *header = (MODEL_HEADER *)model.data;
+        header->pos.x = part->motion.position[0];
+        header->pos.y = part->motion.position[1];
+        header->pos.z = part->motion.position[2];
+        if (!model_visible(&header->pos, &header->center, header->radius))
             continue;
-        render_quaternion(object + 64u, &matrix);
-        sub_8003CED8(&matrix, model);
-        sub_800416E0(model);
+        dr_race_quaternion_matrix(part->motion.orientation, &matrix);
+        geometry_set_object_view(&matrix, &header->pos);
+        model_draw_mesh(model);
     }
 }
 
@@ -196,168 +187,132 @@ void game_800BB558(void)
     /* Native C uses the host stack; the original function has no other effect */
 }
 
-void game_800B3810(void)
-{
-    uint32 frame = R32(0x80065128u), row, column, count = 0u;
-    PSX_RECT rectangle;
-    memcpy(&rectangle, psx_addr(0x8008BC48u, 8u), 8u);
-    if (!R32(0x800C7688u + (frame ^ 1u) * 4u))
-    {
-        R32(0x800C7450u) = 0u;
-        return;
-    }
-    StoreImage(&rectangle, (uint32 *)psx_addr(0x800C7488u, 512u));
-    draft_agent3_missing_8003D9AC(0u);
-    for (row = 0u; row < 16u; row += 2u)
-        for (column = 0u; column < 16u; column += 2u)
-            if (R16(0x800C7488u + (row + column * 16u) * 2u) == 65535u)
-                ++count;
-    R32(0x800C7450u) = count * 4u;
-    if (count)
-        DrawOTag((uint32 *)psx_addr(0x800C73FCu + R32(0x80065128u) * 8u, 4u));
-}
 
-void game_800A9A68(void)
+
+void effects_update_and_draw(void)
 {
-    uint32 object = R32(0x800C4174u);
-    SetRotMatrix((MATRIX *)psx_addr(0x80081BA4u, sizeof(MATRIX)));
-    xport_gte_write_control(5u, R32(0x800BEFA8u));
-    xport_gte_write_control(6u, R32(0x800BEFACu));
-    xport_gte_write_control(7u, R32(0x800BEFB0u));
-    while (object != 0x800C4174u)
+    FUNCTION_MARKER(0x800A9A68u, "GAME.BIN");
+    RACE_EFFECT *node = race_effects.active;
+    SetRotMatrix(&geometry.view_rot);
+    xport_gte_write_control(5u, 0u);
+    xport_gte_write_control(6u, 0u);
+    xport_gte_write_control(7u, 0u);
+    while (node)
     {
         uint32 kind, i;
-        if (R8(object + 11u) == 128u)
+        if (node->flags == 128u)
         {
-            object = R32(object);
+            node = node->next;
             continue;
         }
-        kind = R8(object + 10u);
+        kind = node->kind;
         if (!kind)
         {
-            uint32 removed = object, next = R32(object), previous = R32(object + 4u);
-            object = next;
-            R32(next + 4u) = previous;
-            R32(R32(removed + 4u)) = R32(removed);
-            R32(R32(0x800C40ECu) + 4u) = removed;
-            next = R32(0x800C40ECu);
-            ++R32(0x800C4210u);
-            --R32(0x800C4208u);
-            R32(removed + 4u) = 0x800C40ECu;
-            R32(removed) = next;
-            R32(0x800C40ECu) = removed;
+            RACE_EFFECT *removed = node;
+            node = node->next;
+            effect_release(removed);
             continue;
         }
-        R16(object + 8u) = (uint16)(R16(object + 8u) - 1u);
-        if (!R16(object + 8u))
+        node->lifetime = (uint16)(node->lifetime - 1u);
+        if (!node->lifetime)
         {
-            R8(object + 10u) = 0u;
+            node->kind = 0u;
             continue;
         }
         switch (kind)
         {
             case 1u:
             case 6u:
-                game_800A9078(object);
-                game_800A9504(object);
+                effect_draw_sprite(node);
+                effect_update_sprite(node);
                 break;
             case 2u:
             {
-                uint32 frame;
-                game_800A96C4(object);
-                frame = R32(object + 124u) + R8(object + 133u) * 28u;
-                --R8(object + 132u);
-                if (!R8(object + 132u))
+                QUAD_FRAME *frame = node->detail.quad.frame;
+                effect_draw_quad(node);
+                if (!--node->ticks)
                 {
-                    R8(object + 133u) = R8(frame + 25u);
-                    frame = R32(object + 124u) + R8(object + 133u) * 28u;
-                    R8(object + 132u) = R8(frame + 24u);
-                    R8(object + 132u) = R8(R32(object + 124u) + R8(object + 133u) * 28u + 24u);
-                    memcpy(psx_addr(object + 128u, 4u), psx_addr(frame + 16u, 4u), 4u);
-                    game_800A81F0(object + 12u, object + 124u);
+                    frame = frame->next;
+                    node->detail.quad.frame = frame;
+                    node->ticks = frame->ticks;
+                    memcpy(node->color, frame->color, sizeof(node->color));
+                    effect_prepare_quad(node);
                 }
                 for (i = 0; i < 3u; ++i)
-                    R8(object + 128u + i) = (uint8)(R8(object + 128u + i) + R8(frame + 20u + i));
+                {
+                    node->color[i] = (uint8)(node->color[i] + frame->color_step[i]);
+                }
                 break;
             }
             case 3u:
                 break;
             case 4u:
-                R16(object + 40u) = (uint16)(R16(object + 40u) - 1u);
-                if ((sint16)R16(object + 40u) <= 0)
+            {
+                TIMED_EFFECT *timer = &node->detail.timer;
+                --timer->remaining;
+                if ((sint16)timer->remaining <= 0)
                 {
-                    render_pending(R32(object + 12u), object + 12u, 0u);
-                    R16(object + 40u) = R16(object + 42u);
+                    timer->callback(timer);
+                    timer->remaining = timer->interval;
                 }
                 for (i = 0; i < 3u; ++i)
                 {
-                    uint32 value = R16(object + 28u + i * 2u) + R16(object + 34u + i * 2u);
-                    R16(object + 28u + i * 2u) = (uint16)value;
-                    R32(object + 16u + i * 4u) += (uint32)((sint32)(value << 16) >> 12);
+                    uint32 value = timer->velocity[i] + timer->acceleration[i];
+                    timer->velocity[i] = (uint16)value;
+                    timer->position[i] += (uint32)((sint32)(value << 16) >> 12);
                 }
                 break;
+            }
             case 5u:
-                game_800A8DD8(object);
-                for (i = 0; i < 3u; ++i)
-                    R32(object + 64u + i * 4u) = R32(object + 52u + i * 4u);
+                effect_draw_line(node);
+                memcpy(node->detail.line.previous_position, node->position, sizeof(node->position));
                 for (i = 0; i < 3u; ++i)
                 {
-                    uint32 value = R16(object + 76u + i * 2u) + R16(object + 82u + i * 2u);
-                    R16(object + 76u + i * 2u) = (uint16)value;
-                    R32(object + 52u + i * 4u) += (uint32)((sint32)(value << 16) >> 12);
+                    uint32 value = node->velocity[i] + node->acceleration[i];
+                    node->velocity[i] = (uint16)value;
+                    node->position[i] += (uint32)((sint32)(value << 16) >> 12);
                 }
                 break;
             default:
                 break;
         }
-        object = R32(object);
+        node = node->next;
     }
 }
 
-static void render_link(uint32 packet, sint32 depth)
+void fragments_update_and_draw(void)
 {
-    uint32 environment = R32(0x80065118u), ot = R32(environment + 112u) + (uint32)depth * 4u;
-    R32(packet) = (R32(packet) & 0xFF000000u) | (R32(ot) & 0xFFFFFFu);
-    ot = R32(environment + 112u) + (uint32)depth * 4u;
-    R32(ot) = (R32(ot) & 0xFF000000u) | (packet & 0xFFFFFFu);
-}
-
-void game_800BC0B4(void)
-{
-    uint32 object = R32(0x800C8AB4u);
-    while (object != 0x800C8AB4u)
+    FUNCTION_MARKER(0x800BC0B4u, "GAME.BIN");
+    SCENE_FRAGMENT **link = &fragments.active;
+    while (*link)
     {
-        uint32 kind, count, i, packet, age;
+        SCENE_FRAGMENT *node = *link;
+        uint32 kind, count, i, age;
         MATRIX matrix;
         SVECTOR positions[4];
         VECTOR translation, rotated;
         sint32 screens[3], depths[3], screen4, depth4, flags, depth;
-        --R8(object + 8u);
-        if (!R8(object + 8u))
+        if (!--node->ticks)
         {
-            uint32 removed = object, next = R32(object), previous = R32(object + 4u);
-            object = next;
-            R32(next + 4u) = previous;
-            R32(R32(removed + 4u)) = R32(removed);
-            R32(R32(0x800C89E8u) + 4u) = removed;
-            next = R32(0x800C89E8u);
-            R32(removed + 4u) = 0x800C89E8u;
-            R32(removed) = next;
-            R32(0x800C89E8u) = removed;
+            *link = node->next;
+            node->next = fragments.available;
+            fragments.available = node;
             continue;
         }
         for (i = 0; i < 3u; ++i)
-            R16(object + 24u + i * 2u) = (uint16)(R16(object + 24u + i * 2u) + R16(object + 32u + i * 2u));
+        {
+            node->rotation[i] = (sint16)(node->rotation[i] + node->spin[i]);
+        }
         memset(&matrix, 0, sizeof(matrix));
         matrix.m[0][0] = matrix.m[1][1] = matrix.m[2][2] = 4096;
-        sub_8003C960(&matrix.m[0][0], (const sint16 *)psx_addr(object + 24u, 6u));
-        kind = R8(object + 9u);
+        sub_8003C960(&matrix.m[0][0], node->rotation);
+        kind = node->kind;
         count = (kind == 1u || kind == 3u) ? 4u : 3u;
         for (i = 0; i < count; ++i)
         {
-            positions[i].vx = (sint16)R16(object + 60u + i * 8u);
-            positions[i].vy = (sint16)R16(object + 62u + i * 8u);
-            positions[i].vz = (sint16)R16(object + 64u + i * 8u);
+            positions[i].vx = node->vertices[i][0];
+            positions[i].vy = node->vertices[i][1];
+            positions[i].vz = node->vertices[i][2];
             {
                 uint32 registers[5], xy = (uint16)positions[i].vx | ((uint32)(uint16)positions[i].vy << 16);
                 sint32 output[3];
@@ -367,85 +322,83 @@ void game_800BC0B4(void)
                 positions[i].vy = (sint16)output[1];
                 positions[i].vz = (sint16)output[2];
             }
-            positions[i].vx = (sint16)((uint16)positions[i].vx + R32(object + 12u));
-            positions[i].vy = (sint16)((uint16)positions[i].vy + R32(object + 16u));
-            positions[i].vz = (sint16)((uint16)positions[i].vz + R32(object + 20u));
+            positions[i].vx = (sint16)((uint16)positions[i].vx + node->displacement[0]);
+            positions[i].vy = (sint16)((uint16)positions[i].vy + node->displacement[1]);
+            positions[i].vz = (sint16)((uint16)positions[i].vz + node->displacement[2]);
         }
-        SetRotMatrix((MATRIX *)psx_addr(0x80081BA4u, sizeof(MATRIX)));
-        translation.vx = (sint32)((uint32)((sint32)R32(object + 40u) >> 8) - R32(0x80081BB8u));
-        translation.vy = (sint32)((uint32)((sint32)R32(object + 44u) >> 8) - R32(0x80081BBCu));
-        translation.vz = (sint32)((uint32)((sint32)R32(object + 48u) >> 8) - R32(0x80081BC0u));
+        SetRotMatrix(&geometry.view_rot);
+        translation.vx = (sint32)((uint32)((sint32)node->origin[0] >> 8) - (uint32)geometry.view_rot.t[0]);
+        translation.vy = (sint32)((uint32)((sint32)node->origin[1] >> 8) - (uint32)geometry.view_rot.t[1]);
+        translation.vz = (sint32)((uint32)((sint32)node->origin[2] >> 8) - (uint32)geometry.view_rot.t[2]);
         translation.pad = 0;
-        ApplyMatrixLV((MATRIX *)psx_addr(0x80081BA4u, sizeof(MATRIX)), &translation, &rotated);
+        ApplyMatrixLV(&geometry.view_rot, &translation, &rotated);
         xport_gte_write_control(5u, (uint32)rotated.vx);
         xport_gte_write_control(6u, (uint32)rotated.vy);
         xport_gte_write_control(7u, (uint32)rotated.vz);
         gte_project3_full_depth(positions, screens, depths, &flags);
         if (kind < 4u)
         {
-            uint32 stride = kind == 0u ? 32u : (kind == 3u ? 52u : 40u);
-            packet = object + 100u + R32(0x80065128u) * stride;
-            R32(packet + 8u) = (uint32)screens[0];
-            R32(packet + (kind < 2u ? 16u : 20u)) = (uint32)screens[1];
-            R32(packet + (kind < 2u ? 24u : 32u)) = (uint32)screens[2];
+            uint32 *packet = node->packets[frame_state.buffer_index];
+            packet[2] = (uint32)screens[0];
+            packet[kind < 2u ? 4 : 5] = (uint32)screens[1];
+            packet[kind < 2u ? 6 : 8] = (uint32)screens[2];
             if (!((uint32)flags & 0x01C66000u))
             {
                 if (kind == 1u || kind == 3u)
                 {
                     depth4 = gte_project_full_depth(&positions[3], &screen4, NULL);
-                    packet = object + 100u + R32(0x80065128u) * stride;
-                    R32(packet + (kind == 1u ? 32u : 44u)) = (uint32)screen4;
+                    packet[kind == 1u ? 8 : 11] = (uint32)screen4;
                     depth = AverageZ4(depths[0], depths[1], depths[2], depth4);
                 }
                 else
                     depth = AverageZ3(depths[0], depths[1], depths[2]);
-                if (depth > 0 && depth < (sint32)R32(0x800654F0u))
+                if (depth > 0 && depth < (sint32)frame_state.ot_entries)
                 {
-                    packet = object + 100u + R32(0x80065128u) * stride;
-                    render_link(packet, depth);
+                    AddPrim(frame_state.current->ot + depth, packet);
                 }
             }
         }
-        age = R32(object + 92u) + 1u;
-        R32(object + 92u) = age;
-        if (positions[0].vy < (sint32)R32(object + 96u))
+        age = ++node->age;
+        if (positions[0].vy < node->floor_height)
         {
             if ((sint32)age >= 3)
             {
-                sint32 velocity = (sint16)R16(object + 54u);
-                R32(object + 92u) = 0u;
-                R16(object + 54u) = (uint16)(-velocity * 90 / 100);
+                sint32 velocity = node->velocity[1];
+                node->age = 0u;
+                node->velocity[1] = (sint16)(-velocity * 90 / 100);
             }
             else
-                R8(object + 8u) = 2u;
+                node->ticks = 2u;
         }
         for (i = 0; i < 3u; ++i)
-            R32(object + 12u + i * 4u) += (uint32)(sint32)(sint16)R16(object + 52u + i * 2u);
-        R16(object + 54u) = (uint16)(R16(object + 54u) - 5u);
-        object = R32(object);
+        {
+            node->displacement[i] += (uint32)(sint32)node->velocity[i];
+        }
+        node->velocity[1] = (sint16)(node->velocity[1] - 5);
+        link = &node->next;
     }
 }
 
-void game_800A9E24(void)
+void effects_draw_second_view(void)
 {
-    uint32 object = R32(0x800C4174u);
+    RACE_EFFECT *node = race_effects.active;
     FUNCTION_MARKER(0x800A9E24u, "GAME.BIN");
-    SetRotMatrix((MATRIX *)psx_addr(0x80081BA4u, sizeof(MATRIX)));
-    xport_gte_write_control(5u, R32(0x800BEFB8u));
-    xport_gte_write_control(6u, R32(0x800BEFBCu));
-    xport_gte_write_control(7u, R32(0x800BEFC0u));
-    while (object != 0x800C4174u)
+    SetRotMatrix(&geometry.view_rot);
+    xport_gte_write_control(5u, 0u);
+    xport_gte_write_control(6u, 0u);
+    xport_gte_write_control(7u, 0u);
+    while (node)
     {
-        if (R8(object + 11u) != 128u)
+        if (node->flags != 128u)
         {
-            uint32 kind = R8(object + 10u);
+            uint32 kind = node->kind;
             if (kind == 1u || kind == 6u)
-                game_800A9078(object);
+                effect_draw_sprite(node);
             else if (kind == 2u)
-                game_800A96C4(object);
+                effect_draw_quad(node);
             else if (kind == 5u)
-                game_800A8DD8(object);
+                effect_draw_line(node);
         }
-        object = R32(object);
+        node = node->next;
     }
 }

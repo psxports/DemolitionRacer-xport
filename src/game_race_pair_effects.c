@@ -1,13 +1,11 @@
 #include "draft_signatures.h"
 #include <string.h>
-extern uint32 game_800A8848(uint32, const VECTOR *, const SVECTOR *, const SVECTOR *, uint32);
 
-/* Original owner RNG delegates to the eleven-word 43780 leaf */
-uint32 sub_8001B884(uint32 owner)
+uint32 vehicle_random(uint32 vehicle)
 {
-    uint32 address = 0x80067050u + owner * 952u;
-    uint32 seed = r_u32(address) * 0x01DF5E0Du + 1u;
-    w_u32(address, seed);
+    FUNCTION_MARKER(0x8001B884u, "SLUS_009.69");
+    uint32 seed = vehicle_motion[vehicle].random_seed * 0x01DF5E0Du + 1u;
+    vehicle_motion[vehicle].random_seed = seed;
     return (seed << 24) | (seed >> 8);
 }
 
@@ -17,68 +15,65 @@ static sint32 pair_effect_shift(sint32 value, uint32 shift)
 }
 
 /* Full original thirteen-entry effect position switch */
-void game_800AF468(uint32 object, uint32 force)
+void vehicle_emit_debris(uint32 player, uint32 force)
 {
-    sint32 vertical[5], scale_y[3], scale_xz[3], count, index, intensity;
-    uint32 i, position_address, mode, elapsed;
+    FUNCTION_MARKER(0x800AF468u, "GAME.BIN");
+    static const sint32 vertical[5] = {3400, 3000, 3200, 2800, 2900};
+    static const sint32 scale_y[3] = {-180, -195, -170};
+    static const sint32 scale_xz[3] = {35, 25, 50};
+    sint32 count, index, intensity;
+    uint32 mode, elapsed;
+    const sint32 *position_address;
     VECTOR position;
-    SVECTOR rotation = {0, 0, 0, 0}, scale = {0, 0, 0, 0};
-    for (i = 0u; i < 5u; ++i)
-        vertical[i] = (sint32)r_u32(0x8008BB88u + i * 4u);
-    for (i = 0u; i < 3u; ++i)
-    {
-        scale_y[i] = (sint32)r_u32(0x8008BB9Cu + i * 4u);
-        scale_xz[i] = (sint32)r_u32(0x8008BBA8u + i * 4u);
-    }
+    SVECTOR rotation = {0}, scale = {0};
     /* Original velocity shift is arithmetic before multiplication */
-    scale.vx = (sint16)pair_effect_shift((sint32)((uint32)((sint32)r_u32(object + 112u) >> 4) * 7u), 3u);
-    scale.vz = (sint16)pair_effect_shift((sint32)((uint32)((sint32)r_u32(object + 120u) >> 4) * 7u), 3u);
+    scale.vx = (sint16)pair_effect_shift((sint32)((uint32)((sint32)(uint32)vehicle_velocity[player][0] >> 4) * 7u), 3u);
+    scale.vz = (sint16)pair_effect_shift((sint32)((uint32)((sint32)(uint32)vehicle_velocity[player][2] >> 4) * 7u), 3u);
     rotation = scale;
-    elapsed = r_u32(0x80064A30u) - r_u32(0x800C6B3Cu);
+    elapsed = race_clock.tick - race_effects.last_collision_tick;
     if (elapsed < 10u)
         return;
-    w_u32(0x800C6B3Cu, r_u32(0x80064A30u));
+    race_effects.last_collision_tick = race_clock.tick;
     force &= 255u;
-    if (r_u8(object + 947u) < 24u && !force)
+    if (vehicle_motion[player].impact_strength < 24u && !force)
         return;
-    mode = r_u32(object + 268u);
+    mode = vehicle_motion[player].impact.classification;
     switch (mode)
     {
         case 0:
         case 11:
-            position_address = object + 576u;
+            position_address = vehicle_ground[player].wheel_point[0];
             break;
         case 2:
         case 3:
-            position_address = object + 588u;
+            position_address = vehicle_ground[player].wheel_point[1];
             break;
         case 8:
         case 9:
-            position_address = object + 600u;
+            position_address = vehicle_ground[player].wheel_point[2];
             break;
         case 5:
         case 6:
-            position_address = object + 612u;
+            position_address = vehicle_ground[player].wheel_point[3];
             break;
         default:
-            position_address = object + 100u;
+            position_address = vehicle_position[player];
             break;
     }
-    position.vx = (sint32)r_u32(position_address);
-    position.vy = (sint32)r_u32(position_address + 4u);
-    position.vz = (sint32)r_u32(position_address + 8u);
-    intensity = (sint32)(r_u8(object + 947u) * 100u) / 255;
+    position.vx = position_address[0];
+    position.vy = position_address[1];
+    position.vz = position_address[2];
+    intensity = (sint32)(vehicle_motion[player].impact_strength * 100u) / 255;
     if (force)
     {
         intensity = 100;
-        position.vx = (sint32)r_u32(object + 100u);
-        position.vy = (sint32)r_u32(object + 104u);
-        position.vz = (sint32)r_u32(object + 108u);
+        position.vx = (sint32)(uint32)vehicle_position[player][0];
+        position.vy = (sint32)(uint32)vehicle_position[player][1];
+        position.vz = (sint32)(uint32)vehicle_position[player][2];
     }
     count = intensity * 6 / 100 + 4;
     for (index = 0; index < count; ++index)
     {
-        uint32 template_address;
         rotation.vy = (sint16)vertical[randPSX() % 5u];
         scale.vy = (sint16)scale_y[randPSX() % 3u];
         scale.vx = (sint16)scale_xz[randPSX() % 3u];
@@ -87,7 +82,7 @@ void game_800AF468(uint32 object, uint32 force)
             scale.vx = (sint16)(0u - (uint32)(uint16)scale.vx);
         if (randPSX() & 1u)
             scale.vz = (sint16)(0u - (uint32)(uint16)scale.vz);
-        template_address = 0x800C66A8u + (randPSX() % 4u) * 256u;
-        game_800A8848(template_address, &position, &rotation, &scale, 100u);
+        EFFECT_FRAME *debris = race_effects.debris[randPSX() % 4u];
+        effect_spawn_sprite(debris, &position, &rotation, &scale, 100u);
     }
 }

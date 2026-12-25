@@ -7,23 +7,18 @@
 #define R16(a) (*(uint16 *)psx_addr((a), 2u))
 #define R8(a) (*(uint8 *)psx_addr((a), 1u))
 
-uint32 sub_800172A4(uint32 model);
-uint32 sub_8002F934(uint32 table);
-void sub_8002FCE0(void);
-uint32 sub_8002FDA4(uint32 mask);
+static const char damage_texture_names[4][8] = {"Hicar", "Hicar2", "Hicar3", "Hicar4"};
+
+VEHICLE_DAMAGE_MATERIALS vehicle_damage_materials;
+VEHICLE_BOUNDS vehicle_bounds;
+SVECTOR vehicle_collision_points[VEHICLE_COLLISION_POINT_COUNT];
+static uint32 vehicle_init_damage(const VEHICLE_ASSET *asset);
+static void vehicle_load_damage_pages(void);
 void game_80097080(uint32 object);
-void game_8009D5F0(uint32 angles, uint32 output);
 void game_80099A78(uint32 object);
 extern sint32 draft_agent3_missing_800437EC(uint32 angle);
 extern sint32 draft_agent3_missing_8004388C(uint32 angle);
 void sub_80035458(const sint16 *first, const sint16 *second, sint16 *output);
-uint32 sub_8002C188(uint32 state, uint32 position);
-void sub_8002EDE0(uint32 state, uint32 position, uint32 normal);
-uint32 sub_8002DC38(uint32 state, uint32 position, uint32 height_output);
-uint32 sub_8002E408(uint32 state, uint32 position, uint32 normal_output, uint32 mode);
-uint32 sub_8002F5F8(uint32 angles, uint32 positions, uint32 heights);
-uint32 sub_8002F78C(uint32 angles, uint32 positions, uint32 heights);
-uint32 sub_8002F860(uint32 angles, uint32 positions, uint32 heights);
 
 static uint32 motion_pending(uint32 target, uint32 first, uint32 second, uint32 third, uint32 count)
 {
@@ -49,46 +44,47 @@ static uint32 motion_divide(uint32 numerator, uint32 denominator)
     return (uint32)((sint32)numerator / (sint32)denominator);
 }
 
-static void motion_velocity(uint32 object, uint32 angle, uint32 old_angle, uint32 velocity, uint32 scale)
+static void motion_velocity(sint16 angle, sint16 previous, sint32 *velocity, uint32 scale)
 {
-    uint32 delta = (uint32)(sint32)(sint16)R16(object + angle) - old_angle;
+    uint32 delta = (uint32)(sint32)angle - (uint32)(sint32)previous;
     delta = ((delta + 2048u) & 4095u) - 2048u;
-    R32(object + velocity) = delta;
-    R32(object + velocity) = delta * scale;
-    if ((sint32)R32(object + velocity) > 6000)
-        R32(object + velocity) = 6000u;
-    if ((sint32)R32(object + velocity) < -6000)
-        R32(object + velocity) = (uint32)-6000;
+    *velocity = (sint32)delta;
+    *velocity = (sint32)(delta * scale);
+    if (*velocity > 6000)
+        *velocity = 6000;
+    if (*velocity < -6000)
+        *velocity = -6000;
 }
 
 void game_8009A200(uint32 object)
 {
     uint32 time, gravity, kind, scale, index, sum = 0u, contacts = 0u, average;
-    uint32 saved_angles[2];
-    R32(object + 824u) = R32(object + 104u);
-    time = R32(0x800651C4u);
-    memcpy(saved_angles, psx_addr(object + 40u, 8u), 8u);
+    sint16 previous_pitch, previous_roll;
+    R32(object + 824u) = (uint32)vehicle_position[((object - 0x80066D14u) / 952u)][1];
+    time = race_clock.step;
+    previous_pitch = vehicle_orientation[(object - 0x80066D14u) / 952u].euler[0];
+    previous_roll = vehicle_orientation[(object - 0x80066D14u) / 952u].euler[2];
     gravity = time * 3000u;
     if ((sint32)gravity < 0)
         gravity += 255u;
-    R32(object + 116u) -= (uint32)((sint32)gravity >> 8);
-    R32(object + 124u) += motion_product8(R32(object + 136u), time);
-    R32(object + 128u) += motion_product8(R32(object + 140u), time);
-    R32(object + 132u) += motion_product8(R32(object + 144u), time);
-    R32(object + 104u) += motion_product8(R32(object + 116u), time);
-    R32(object + 100u) += motion_product8(R32(object + 112u), time);
-    R32(object + 108u) += motion_product8(R32(object + 120u), time);
-    R16(object + 44u) = (uint16)((sint32)R32(object + 132u) >> 8);
-    R32(object + 168u) = (uint32)((sint32)R32(object + 100u) >> 8);
-    R32(object + 172u) = (uint32)((sint32)R32(object + 104u) >> 8);
-    R16(object + 40u) = (uint16)((sint32)R32(object + 124u) >> 8);
-    R16(object + 42u) = (uint16)((sint32)R32(object + 128u) >> 8);
-    R32(object + 176u) = (uint32)((sint32)R32(object + 108u) >> 8);
-    sub_8003C960((sint16 *)psx_addr(object + 148u, 32u), (const sint16 *)psx_addr(object + 40u, 8u));
-    sub_8002C188(object + 88u, object + 100u);
-    sub_8002EDE0(object + 88u, object + 100u, object + 752u);
+    vehicle_velocity[((object - 0x80066D14u) / 952u)][1] = (sint32)((uint32)vehicle_velocity[((object - 0x80066D14u) / 952u)][1] - ((uint32)((sint32)gravity >> 8)));
+    vehicle_angles[(object - 0x80066D14u) / 952u][0] = (sint32)((uint32)vehicle_angles[(object - 0x80066D14u) / 952u][0] + (motion_product8((uint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0], time)));
+    vehicle_angles[(object - 0x80066D14u) / 952u][1] = (sint32)((uint32)vehicle_angles[(object - 0x80066D14u) / 952u][1] + (motion_product8((uint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][1], time)));
+    vehicle_angles[(object - 0x80066D14u) / 952u][2] = (sint32)((uint32)vehicle_angles[(object - 0x80066D14u) / 952u][2] + (motion_product8((uint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2], time)));
+    vehicle_position[((object - 0x80066D14u) / 952u)][1] = (sint32)((uint32)vehicle_position[((object - 0x80066D14u) / 952u)][1] + (motion_product8((uint32)vehicle_velocity[((object - 0x80066D14u) / 952u)][1], time)));
+    vehicle_position[((object - 0x80066D14u) / 952u)][0] = (sint32)((uint32)vehicle_position[((object - 0x80066D14u) / 952u)][0] + (motion_product8((uint32)vehicle_velocity[((object - 0x80066D14u) / 952u)][0], time)));
+    vehicle_position[((object - 0x80066D14u) / 952u)][2] = (sint32)((uint32)vehicle_position[((object - 0x80066D14u) / 952u)][2] + (motion_product8((uint32)vehicle_velocity[((object - 0x80066D14u) / 952u)][2], time)));
+    vehicle_orientation[(object - 0x80066D14u) / 952u].euler[2] = (sint16)((uint16)((sint32)vehicle_angles[(object - 0x80066D14u) / 952u][2] >> 8));
+    vehicle_orientation[(object - 0x80066D14u) / 952u].transform.t[0] = vehicle_position[((object - 0x80066D14u) / 952u)][0] >> 8;
+    vehicle_orientation[(object - 0x80066D14u) / 952u].transform.t[1] = vehicle_position[((object - 0x80066D14u) / 952u)][1] >> 8;
+    vehicle_orientation[(object - 0x80066D14u) / 952u].euler[0] = (sint16)((uint16)((sint32)vehicle_angles[(object - 0x80066D14u) / 952u][0] >> 8));
+    vehicle_orientation[(object - 0x80066D14u) / 952u].euler[1] = (sint16)((uint16)((sint32)vehicle_angles[(object - 0x80066D14u) / 952u][1] >> 8));
+    vehicle_orientation[(object - 0x80066D14u) / 952u].transform.t[2] = vehicle_position[((object - 0x80066D14u) / 952u)][2] >> 8;
+    sub_8003C960((sint16 *)vehicle_orientation[(object - 0x80066D14u) / 952u].transform.m, vehicle_orientation[(object - 0x80066D14u) / 952u].euler);
+    track_find(&vehicle_track[(((object) - 0x80066D14u) / 952u)], vehicle_position[((object - 0x80066D14u) / 952u)]);
+    track_normal(&vehicle_track[(((object) - 0x80066D14u) / 952u)], vehicle_position[((object - 0x80066D14u) / 952u)], vehicle_ground[(object - 0x80066D14u) / 952u].normal);
     game_80097080(object);
-    kind = R8(object + 942u);
+    kind = vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask;
     switch (kind)
     {
         case 0u:
@@ -98,75 +94,75 @@ void game_8009A200(uint32 object)
         case 6u:
         case 8u:
         case 9u:
-            sub_8002F5F8(object + 40u, object + 576u, object + 840u);
-            if (R8(object + 942u) == R8(object + 943u))
+            vehicle_align_pitch_roll(vehicle_orientation[(object - 0x80066D14u) / 952u].euler, &vehicle_ground[(object - 0x80066D14u) / 952u]);
+            if (vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask == vehicle_ground[(object - 0x80066D14u) / 952u].previous_airborne_mask)
             {
-                scale = motion_divide(65536u, R32(0x800651C4u));
-                motion_velocity(object, 40u, (uint32)(sint32)(sint16)saved_angles[0], 136u, scale);
-                motion_velocity(object, 44u, (uint32)(sint32)(sint16)saved_angles[1], 144u, scale);
+                scale = motion_divide(65536u, race_clock.step);
+                motion_velocity(vehicle_orientation[(object - 0x80066D14u) / 952u].euler[0], previous_pitch, &vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0], scale);
+                motion_velocity(vehicle_orientation[(object - 0x80066D14u) / 952u].euler[2], previous_roll, &vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2], scale);
             }
-            R32(object + 124u) = (uint32)(sint32)(sint16)R16(object + 40u) << 8;
-            R32(object + 132u) = (uint32)(sint32)(sint16)R16(object + 44u) << 8;
+            vehicle_angles[(object - 0x80066D14u) / 952u][0] = (sint32)((uint32)(sint32)vehicle_orientation[(object - 0x80066D14u) / 952u].euler[0] << 8);
+            vehicle_angles[(object - 0x80066D14u) / 952u][2] = (sint32)((uint32)(sint32)vehicle_orientation[(object - 0x80066D14u) / 952u].euler[2] << 8);
             break;
         case 3u:
         case 12u:
-            sub_8002F860(object + 40u, object + 576u, object + 840u);
-            if (R8(object + 942u) == R8(object + 943u))
+            vehicle_align_roll(vehicle_orientation[(object - 0x80066D14u) / 952u].euler, &vehicle_ground[(object - 0x80066D14u) / 952u]);
+            if (vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask == vehicle_ground[(object - 0x80066D14u) / 952u].previous_airborne_mask)
             {
-                scale = motion_divide(65536u, R32(0x800651C4u));
-                motion_velocity(object, 44u, (uint32)(sint32)(sint16)saved_angles[1], 144u, scale);
+                scale = motion_divide(65536u, race_clock.step);
+                motion_velocity(vehicle_orientation[(object - 0x80066D14u) / 952u].euler[2], previous_roll, &vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2], scale);
             }
-            R32(object + 132u) = (uint32)(sint32)(sint16)R16(object + 44u) << 8;
+            vehicle_angles[(object - 0x80066D14u) / 952u][2] = (sint32)((uint32)(sint32)vehicle_orientation[(object - 0x80066D14u) / 952u].euler[2] << 8);
             break;
         case 5u:
         case 10u:
-            sub_8002F78C(object + 40u, object + 576u, object + 840u);
-            if (R8(object + 942u) == R8(object + 943u))
+            vehicle_align_pitch(vehicle_orientation[(object - 0x80066D14u) / 952u].euler, &vehicle_ground[(object - 0x80066D14u) / 952u]);
+            if (vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask == vehicle_ground[(object - 0x80066D14u) / 952u].previous_airborne_mask)
             {
-                scale = motion_divide(65536u, R32(0x800651C4u));
-                motion_velocity(object, 40u, (uint32)(sint32)(sint16)saved_angles[0], 136u, scale);
+                scale = motion_divide(65536u, race_clock.step);
+                motion_velocity(vehicle_orientation[(object - 0x80066D14u) / 952u].euler[0], previous_pitch, &vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0], scale);
             }
-            R32(object + 124u) = (uint32)(sint32)(sint16)R16(object + 40u) << 8;
+            vehicle_angles[(object - 0x80066D14u) / 952u][0] = (sint32)((uint32)(sint32)vehicle_orientation[(object - 0x80066D14u) / 952u].euler[0] << 8);
             break;
         default:
             break;
     }
-    sub_8003C960((sint16 *)psx_addr(object + 148u, 32u), (const sint16 *)psx_addr(object + 40u, 8u));
-    game_8009D5F0(object + 40u, object + 252u);
-    SetRotMatrix((MATRIX *)psx_addr(object + 148u, 32u));
+    sub_8003C960((sint16 *)vehicle_orientation[(object - 0x80066D14u) / 952u].transform.m, vehicle_orientation[(object - 0x80066D14u) / 952u].euler);
+    vehicle_quaternion_from_angles(vehicle_orientation[(object - 0x80066D14u) / 952u].euler, vehicle_orientation[(object - 0x80066D14u) / 952u].quaternion);
+    SetRotMatrix(&vehicle_orientation[(object - 0x80066D14u) / 952u].transform);
     for (index = 0u; index < 4u; ++index)
     {
-        if (((R8(object + 942u) >> index) & 1u) == 0u)
+        if (((vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask >> index) & 1u) == 0u)
         {
-            uint32 suspension = R32(object + 840u + index * 4u);
-            uint32 vector = object + 624u + index * 8u;
-            uint32 output = object + 656u + index * 8u;
-            uint32 height = R16(R32(object) + 66u + index * 8u);
+            uint32 suspension = (uint32)vehicle_ground[(object - 0x80066D14u) / 952u].travel[index];
+            SVECTOR *vector = &vehicle_ground[(object - 0x80066D14u) / 952u].wheel_mount[index];
+            sint16 *output = vehicle_ground[(object - 0x80066D14u) / 952u].rotated_mount[index];
+            uint32 height = ((uint16)wheel_geometry.mount[index].vy);
             if ((sint32)suspension < 0)
                 suspension += 255u;
             height -= (uint32)((sint32)suspension >> 8);
-            height -= R32(0x800C0920u);
-            R16(vector + 2u) = (uint16)height;
-            xport_gte_write_data(0u, R32(vector));
-            xport_gte_write_data(1u, R32(vector + 4u));
+            height -= (uint32)wheel_contact_offset;
+            vector->vy = (sint16)height;
+            xport_gte_write_data(0u, ((uint32)(uint16)vector->vx | ((uint32)(uint16)vector->vy << 16)));
+            xport_gte_write_data(1u, ((uint32)(uint16)vector->vz | ((uint32)(uint16)vector->pad << 16)));
             xport_gte_mvmva(0x486012u);
-            R16(output) = (uint16)xport_gte_read_data(9u);
-            R16(output + 2u) = (uint16)xport_gte_read_data(10u);
-            R16(output + 4u) = (uint16)xport_gte_read_data(11u);
-            R16(vector + 2u) = (uint16)(R16(vector + 2u) + R32(0x800C0920u));
+            output[0] = (sint16)xport_gte_read_data(9u);
+            output[1] = (sint16)xport_gte_read_data(10u);
+            output[2] = (sint16)xport_gte_read_data(11u);
+            vector->vy = (sint16)((uint16)vector->vy + (uint32)wheel_contact_offset);
             ++contacts;
-            sum += R32(object + 580u + index * 12u) - ((uint32)(sint32)(sint16)R16(output + 2u) << 8);
+            sum += (uint32)vehicle_ground[(object - 0x80066D14u) / 952u].wheel_point[index][1] - ((uint32)(sint32)output[1] << 8);
         }
     }
     if ((sint32)contacts > 0)
     {
         average = motion_divide(sum, contacts);
-        kind = R8(object + 942u);
-        R32(object + 104u) = average;
-        if (R8(0x800BE990u + kind) != 0u && (R8(object + 943u) & (kind ^ 15u)) == 0u)
+        kind = vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask;
+        vehicle_position[((object - 0x80066D14u) / 952u)][1] = (sint32)(uint32)(average);
+        if (R8(0x800BE990u + kind) != 0u && (vehicle_ground[(object - 0x80066D14u) / 952u].previous_airborne_mask & (kind ^ 15u)) == 0u)
         {
             uint32 numerator = (average - R32(object + 824u) - 3000u) << 8;
-            R32(object + 116u) = motion_divide(numerator, R32(0x800651C4u));
+            vehicle_velocity[((object - 0x80066D14u) / 952u)][1] = (sint32)(uint32)(motion_divide(numerator, race_clock.step));
         }
     }
     game_80099A78(object);
@@ -179,74 +175,83 @@ static uint32 motion_shift(uint32 value, uint32 bits)
     return (uint32)((sint32)value >> bits);
 }
 
-static void motion_transform(uint32 source, uint32 destination, uint32 command, uint32 shift)
+static void motion_transform(const SVECTOR *source, sint32 destination[3], uint32 command, uint32 shift)
 {
     uint32 component;
-    xport_gte_write_data(0u, R32(source));
-    xport_gte_write_data(1u, R32(source + 4u));
+    xport_gte_write_data(0u, (uint32)(uint16)source->vx | ((uint32)(uint16)source->vy << 16));
+    xport_gte_write_data(1u, (uint32)(uint16)source->vz | ((uint32)(uint16)source->pad << 16));
     xport_gte_mvmva(command);
     for (component = 0u; component < 3u; ++component)
-        R32(destination + component * 4u) = xport_gte_read_data(25u + component) << shift;
+    {
+        destination[component] = (sint32)(xport_gte_read_data(25u + component) << shift);
+    }
 }
 
 void game_80097080(uint32 object)
 {
-    uint32 geometry = R32(object), index, mask = 0u;
-    uint16 track = R16(object + 88u);
-    uint8 sector = R8(object + 96u);
-    uint32 offset = motion_shift((uint32)(sint32)(sint16)R16(geometry + 130u) * 181u, 8u);
-    SetTransMatrix((MATRIX *)psx_addr(object + 148u, 32u));
-    SetRotMatrix((MATRIX *)psx_addr(object + 148u, 32u));
-    R8(object + 943u) = R8(object + 942u);
+    VEHICLE_GROUND *samples = &vehicle_ground[(object - 0x80066D14u) / 952u];
+    uint32 index, mask = 0u;
+    TRACK_LOCATION *contacts = vehicle_contacts[((object - 0x80066D14u) / 952u)];
+    uint16 track = (uint16)vehicle_track[(((object) - 0x80066D14u) / 952u)].section;
+    uint8 sector = vehicle_track[(((object) - 0x80066D14u) / 952u)].lane;
+    uint32 offset = motion_shift((uint32)(sint32)wheel_geometry.radius * 181u, 8u);
+    SetTransMatrix(&vehicle_orientation[(object - 0x80066D14u) / 952u].transform);
+    SetRotMatrix(&vehicle_orientation[(object - 0x80066D14u) / 952u].transform);
+    vehicle_ground[(object - 0x80066D14u) / 952u].previous_airborne_mask = vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask;
     for (index = 0u; index < 4u; ++index)
     {
-        uint32 position = object + 576u + index * 12u;
-        uint32 vector = object + 624u + index * 8u;
-        uint32 context = object + 438u + index * 10u;
+        sint32 *position = samples->wheel_point[index];
+        SVECTOR *vector = &vehicle_ground[(object - 0x80066D14u) / 952u].wheel_mount[index];
+        TRACK_LOCATION *context = contacts + 4u + index;
         uint32 previous[3], component, height, ground, suspension, magnitude;
-        memcpy(previous, psx_addr(position, 12u), 12u);
-        R16(object + 438u + index * 10u) = track;
-        R8(object + 446u + index * 10u) = sector;
-        height = R16(R32(object) + 66u + index * 8u);
-        height -= motion_shift(R32(object + 840u + index * 4u), 8u);
-        R16(vector + 2u) = (uint16)(height - offset);
+        memcpy(previous, position, sizeof(previous));
+        context->section = (sint16)track;
+        context->lane = sector;
+        height = ((uint16)wheel_geometry.mount[index].vy);
+        height -= motion_shift((uint32)vehicle_ground[(object - 0x80066D14u) / 952u].travel[index], 8u);
+        vector->vy = (sint16)(height - offset);
         motion_transform(vector, position, 0x480012u, 0u);
-        R16(vector + 2u) = (uint16)(R16(vector + 2u) + offset);
-        motion_transform(vector, object + 760u + index * 16u, 0x480012u, 0u);
+        vector->vy = (sint16)((uint16)vector->vy + offset);
+        motion_transform(vector, samples->wheel_center[index], 0x480012u, 0u);
         for (component = 0u; component < 3u; ++component)
-            R32(position + component * 4u) <<= 8;
-        sub_8002C188(context, position);
-        ground = sub_8002E408(context, position, object + 688u + index * 8u, 0u);
-        suspension = R32(position + 4u) - ground + 3000u;
-        R32(object + 872u + index * 4u) = suspension;
+        {
+            position[component] = (sint32)((uint32)position[component] << 8);
+        }
+        track_find(context, position);
+        ground = track_surface(context, position, samples->wheel_normal[index], 0u);
+        suspension = (uint32)position[1] - ground + 3000u;
+        samples->clearance[index] = (sint32)suspension;
         for (component = 0u; component < 3u; ++component)
-            R16(object + 720u + index * 8u + component * 2u) = (uint16)motion_shift(R32(position + component * 4u) - previous[component], 8u);
+        {
+            samples->wheel_motion[index][component] = (sint16)motion_shift((uint32)position[component] - previous[component], 8u);
+        }
         magnitude = (sint32)suspension < 0 ? 0u - suspension : suspension;
         if ((sint32)magnitude < 512)
-            R32(object + 872u + index * 4u) = 0u;
-        if ((sint32)R32(object + 872u + index * 4u) >= 2049)
+            samples->clearance[index] = 0;
+        if (samples->clearance[index] >= 2049)
         {
             mask |= 1u << index;
-            R32(object + 872u + index * 4u) = 12000u;
+            samples->clearance[index] = 12000;
         }
         else
-            R32(position + 4u) = ground;
+            position[1] = (sint32)ground;
     }
-    R8(object + 942u) = (uint8)mask;
+    vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask = (uint8)mask;
     for (index = 0u; index < 4u; ++index)
     {
-        uint32 context = object + 398u + index * 10u;
-        uint32 position = object + 480u + index * 12u;
-        R16(context) = track;
-        R8(context + 8u) = sector;
-        motion_transform(geometry + index * 8u, position, 0x480012u, 8u);
-        sub_8002C188(context, position);
-        sub_8002DC38(context, position, position + 4u);
+        TRACK_LOCATION *context = contacts + index;
+        sint32 *position = samples->body_point[index];
+        context->section = (sint16)track;
+        context->lane = sector;
+        motion_transform(vehicle_collision_points + index, position, 0x480012u, 8u);
+        track_find(context, position);
+        track_height(context, position, &position[1]);
     }
 }
 
-void dr_race_quaternion_angles(const sint16 *angles, sint16 *output)
+void vehicle_quaternion_from_angles(const sint16 *angles, sint16 *output)
 {
+    FUNCTION_MARKER(0x8009D5F0u, "GAME.BIN");
     sint32 x = angles[0] >> 1;
     sint32 y = angles[1] >> 1;
     sint32 z = angles[2] >> 1;
@@ -264,11 +269,6 @@ void dr_race_quaternion_angles(const sint16 *angles, sint16 *output)
     output[2] = 0;
     sub_80035458(output, quaternion, output);
     output[3] = (sint16)(0u - (uint32)(uint16)output[3]);
-}
-
-void game_8009D5F0(uint32 angles, uint32 output)
-{
-    dr_race_quaternion_angles((const sint16 *)psx_addr(angles, 6u), (sint16 *)psx_addr(output, 8u));
 }
 
 static uint32 quaternion_subtract(uint32 first, uint32 second)
@@ -328,26 +328,26 @@ void sub_80035458(const sint16 *first, const sint16 *second, sint16 *output)
 
 void game_80099A78(uint32 object)
 {
-    uint32 kind = R8(object + 942u), previous = R8(object + 943u);
+    uint32 kind = vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask, previous = vehicle_ground[(object - 0x80066D14u) / 952u].previous_airborne_mask;
     uint32 index, torque_x = 0u, torque_z = 0u, impact_x = 0u, impact_z = 0u;
     uint32 impulse = 0u, count = 0u, impacts = 0u, time, scale, component;
     MATRIX transpose;
     if (kind == 15u)
         return;
-    TransposeMatrix((MATRIX *)psx_addr(object + 148u, 32u), &transpose);
+    TransposeMatrix(&vehicle_orientation[(object - 0x80066D14u) / 952u].transform, &transpose);
     SetRotMatrix(&transpose);
     for (index = 0u; index < 4u; ++index)
     {
         if (((kind >> index) & 1u) == 0u)
         {
-            uint32 contact = object + 688u + index * 8u;
-            uint32 vector = object + 624u + index * 8u;
-            uint32 movement = object + 720u + index * 8u;
-            uint32 x = (uint32)(sint32)(sint16)R16(vector);
-            uint32 z = (uint32)(sint32)(sint16)R16(vector + 4u);
+            const sint16 *contact = vehicle_ground[(object - 0x80066D14u) / 952u].wheel_normal[index];
+            SVECTOR *vector = &vehicle_ground[(object - 0x80066D14u) / 952u].wheel_mount[index];
+            const sint16 *movement = vehicle_ground[(object - 0x80066D14u) / 952u].wheel_motion[index];
+            uint32 x = (uint32)(sint32)vector->vx;
+            uint32 z = (uint32)(sint32)vector->vz;
             uint32 transformed[3], force, dot, rate;
-            xport_gte_write_data(0u, R32(contact));
-            xport_gte_write_data(1u, R32(contact + 4u));
+            xport_gte_write_data(0u, ((uint32)(uint16)contact[0] | ((uint32)(uint16)contact[1] << 16)));
+            xport_gte_write_data(1u, ((uint32)(uint16)contact[2] | ((uint32)(uint16)contact[3] << 16)));
             xport_gte_mvmva(0x486012u);
             for (component = 0u; component < 3u; ++component)
                 transformed[component] = (uint32)(sint32)(sint16)xport_gte_read_data(9u + component);
@@ -357,9 +357,9 @@ void game_80099A78(uint32 object)
             ++count;
             if (((previous >> index) & 1u) != 0u)
             {
-                dot = (uint32)(sint32)(sint16)R16(movement) * (uint32)(sint32)(sint16)R16(contact);
-                dot += (uint32)(sint32)(sint16)R16(movement + 2u) * (uint32)(sint32)(sint16)R16(contact + 2u);
-                dot += (uint32)(sint32)(sint16)R16(movement + 4u) * (uint32)(sint32)(sint16)R16(contact + 4u);
+                dot = (uint32)(sint32)movement[0] * (uint32)(sint32)contact[0];
+                dot += (uint32)(sint32)movement[1] * (uint32)(sint32)contact[1];
+                dot += (uint32)(sint32)movement[2] * (uint32)(sint32)contact[2];
                 if ((sint32)dot < 0)
                     dot += 4095u;
                 rate = (uint32)((sint32)dot >> 12);
@@ -378,14 +378,14 @@ void game_80099A78(uint32 object)
         impulse = motion_divide(impulse, impacts);
         impact_z = motion_divide(impact_z, impacts);
     }
-    time = R32(0x800651C4u);
+    time = race_clock.step;
     scale = motion_divide(307200u, time);
     impact_x = motion_divide(torque_x + impact_x, scale);
     scale = motion_divide(140800u, time);
     impact_z = motion_divide(torque_z + impact_z, scale);
-    R32(object + 136u) += impact_x;
-    R32(object + 116u) += impulse + 3000u;
-    R32(object + 144u) += impact_z;
+    vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0] = (sint32)((uint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0] + (impact_x));
+    vehicle_velocity[((object - 0x80066D14u) / 952u)][1] = (sint32)((uint32)vehicle_velocity[((object - 0x80066D14u) / 952u)][1] + (impulse + 3000u));
+    vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2] = (sint32)((uint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2] + (impact_z));
     if ((sint32)impacts > 0 && previous < 16u)
     {
         switch (previous)
@@ -397,28 +397,28 @@ void game_80099A78(uint32 object)
             case 6u:
             case 8u:
             case 9u:
-                if ((sint32)R32(object + 136u) > 4000)
-                    R32(object + 136u) = 4000u;
-                if ((sint32)R32(object + 136u) < -4000)
-                    R32(object + 136u) = (uint32)-4000;
-                if ((sint32)R32(object + 144u) > 4000)
-                    R32(object + 144u) = 4000u;
-                if ((sint32)R32(object + 144u) < -4000)
-                    R32(object + 144u) = (uint32)-4000;
+                if ((sint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0] > 4000)
+                    vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0] = (sint32)(4000u);
+                if ((sint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0] < -4000)
+                    vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0] = (sint32)((uint32)-4000);
+                if ((sint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2] > 4000)
+                    vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2] = (sint32)(4000u);
+                if ((sint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2] < -4000)
+                    vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2] = (sint32)((uint32)-4000);
                 break;
             case 3u:
             case 12u:
-                if ((sint32)R32(object + 136u) > 4000)
-                    R32(object + 136u) = 4000u;
-                if ((sint32)R32(object + 136u) < -4000)
-                    R32(object + 136u) = (uint32)-4000;
+                if ((sint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0] > 4000)
+                    vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0] = (sint32)(4000u);
+                if ((sint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0] < -4000)
+                    vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0] = (sint32)((uint32)-4000);
                 break;
             case 5u:
             case 10u:
-                if ((sint32)R32(object + 144u) > 4000)
-                    R32(object + 144u) = 4000u;
-                if ((sint32)R32(object + 144u) < -4000)
-                    R32(object + 144u) = (uint32)-4000;
+                if ((sint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2] > 4000)
+                    vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2] = (sint32)(4000u);
+                if ((sint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2] < -4000)
+                    vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2] = (sint32)((uint32)-4000);
                 break;
             default:
                 break;
@@ -426,282 +426,355 @@ void game_80099A78(uint32 object)
     }
 }
 
-static void init_copy_chunks(uint32 destination, uint32 source, uint32 chunks)
+DRIVE_SPEC local_drive_spec, opponent_drive_spec;
+
+static void read_drive_spec(DRIVE_SPEC *spec, const uint8 *data)
 {
-    uint32 index;
-    for (index = 0u; index < chunks; ++index)
+    uint32 i;
+    for (i = 0u; i < 16u; ++i)
     {
-        uint32 words[4];
-        memcpy(words, psx_addr(source, 16u), 16u);
-        memcpy(psx_addr(destination, 16u), words, 16u);
-        source += 16u;
-        destination += 16u;
+        spec->torque[i] = (sint16)xport_load_le16(data + i * 2u);
+    }
+    for (i = 0u; i < 8u; ++i)
+    {
+        spec->ratio[i] = (sint16)xport_load_le16(data + 46u + i * 2u);
+        spec->upshift[i] = (sint16)xport_load_le16(data + 62u + i * 2u);
+        spec->downshift[i] = (sint16)xport_load_le16(data + 78u + i * 2u);
+    }
+    spec->inertia = (sint32)xport_load_le32(data + 32u);
+    spec->balance = (sint32)xport_load_le32(data + 36u);
+    spec->front_arm = (sint16)xport_load_le16(data + 40u);
+    spec->rear_arm = (sint16)xport_load_le16(data + 42u);
+    spec->traction = (sint16)xport_load_le16(data + 44u);
+    spec->stiffness = (sint16)xport_load_le16(data + 94u);
+    spec->damping = (sint16)xport_load_le16(data + 96u);
+    spec->force_coupling = (sint16)xport_load_le16(data + 98u);
+    spec->travel_limit = (sint16)xport_load_le16(data + 100u);
+    spec->clearance_gain = (sint16)xport_load_le16(data + 102u);
+    spec->torque_scale = (sint16)xport_load_le16(data + 104u);
+    spec->drive_drag = (sint16)xport_load_le16(data + 106u);
+    spec->coast_drag = (sint16)xport_load_le16(data + 108u);
+    spec->front_brake = (sint16)xport_load_le16(data + 110u);
+    spec->rear_brake = (sint16)xport_load_le16(data + 112u);
+    spec->max_rpm = (sint16)xport_load_le16(data + 114u);
+    spec->speed_limit = (sint16)xport_load_le16(data + 116u);
+    spec->driven_axles = (sint16)xport_load_le16(data + 118u);
+    spec->yaw_damping = (sint16)xport_load_le16(data + 120u);
+    spec->handbrake_grip = (sint16)xport_load_le16(data + 122u);
+    spec->slip_scale = (sint16)xport_load_le16(data + 124u);
+    spec->steering_response = (sint16)xport_load_le16(data + 126u);
+    spec->turn_limit = (sint16)xport_load_le16(data + 128u);
+}
+
+void vehicle_read_directory(VEHICLE_ASSET *asset, uint8 *data, uint32 bytes, int race)
+{
+    uint32 count, header, metadata, end, i;
+    uint32 models = race ? 5u : 1u;
+    if (bytes < 4u)
+        abort();
+    count = xport_load_le32(data);
+    if (count < (race ? 41u : 14u) || count > (bytes - 4u) / 4u)
+        abort();
+    header = (count + 1u) * 4u;
+    metadata = xport_load_le32(data + 56u);
+    end = bytes;
+    for (i = 1u; i <= count; ++i)
+    {
+        uint32 offset = xport_load_le32(data + i * 4u);
+        if (offset > metadata && offset < end)
+            end = offset;
+    }
+    if (metadata < header || metadata > end || end - metadata < (race ? 488u : 222u))
+    {
+        xport_message_error("Demolition Racer: vehicle data", "Invalid vehicle metadata span");
+        abort();
+    }
+    memset(asset, 0, sizeof(*asset));
+    asset->metadata = data + metadata;
+    asset->metadata_bytes = end - metadata;
+    for (i = 0u; i < models; ++i)
+    {
+        uint32 start = xport_load_le32(data + 4u + i * 4u);
+        uint32 limit = xport_load_le32(data + 8u + i * 4u);
+        if (start < header || limit < start || limit > bytes)
+            abort();
+        asset->models[i].data = data + start;
+        asset->models[i].bytes = limit - start;
+        asset->textures[i] = texture_tim_entry(data, bytes, 6u + i);
+    }
+    asset->hub = texture_tim_entry(data, bytes, 12u);
+    if (race)
+    {
+        for (i = 0u; i < 27u; ++i)
+        {
+            uint32 offset = xport_load_le32(data + 60u + i * 4u);
+            if (offset < header || offset > bytes)
+                abort();
+            asset->deformation[i] = data + offset;
+        }
     }
 }
 
-static void init_copy_model(uint32 destination, uint32 source, uint32 bytes)
+static MODEL_MESH vehicle_copy_model(MODEL_MESH source)
 {
-    /* Original SDK boundary is BIOS A0:2A memcpy */
-    memcpy(psx_addr(destination, bytes), psx_addr(source, bytes), bytes);
+    MODEL_MESH copy;
+    uint32 allocation = resource_heap_alloc_guest(source.bytes);
+    if (!allocation)
+        abort();
+    copy.data = psx_addr(allocation, source.bytes);
+    copy.bytes = source.bytes;
+    memcpy(copy.data, source.data, source.bytes);
+    return copy;
 }
 
-uint32 sub_80019F70(void)
+uint32 vehicle_load_models(void)
 {
-    uint32 base = R32(R32(0x80065184u));
-    uint32 table = base + 16u;
-    uint32 index, slot, palette, textures[5], chassis, block, bytes, allocation;
-    uint32 player_count, pool_count, human_index, ai_index, extra_offset;
+    FUNCTION_MARKER(0x80019F70u, "SLUS_009.69");
+    static const char *const paths[UNLOCK_VEHICLE_COUNT] = {
+        "CARS\\DDCAR1.RNC",
+        "CARS\\DDCAR2.RNC",
+        "CARS\\DDCAR3.RNC",
+        "CARS\\DDCAR4.RNC",
+        "CARS\\DDCAR5.RNC",
+        "CARS\\DDCAR6.RNC",
+        "CARS\\DDCAR7.RNC",
+        "CARS\\DDCAR8.RNC"
+    };
+    static uint8 packed_vehicle[0x20000];
+    RNC_RECORD record;
+    uint32 result;
+    VEHICLE_ASSET asset;
+    uint8 *data;
+    uint32 index, slot, bytes;
+    MODEL_MESH local[2], simple[16];
+    uint32 decoded_bytes;
+    const TEXTURE_RECORD *palette, *chassis, *slot_tex;
+    TEXTURE_RECORD *textures[5];
+    uint32 player_count, pool_count, human_count, ai_count, human_index, ai_index, extra_offset;
     sint32 x, y, palette_x, palette_y;
     int extra_a, extra_b;
-    const char *path = (const char *)psx_addr(R32(0x80059B6Cu + R32(0x80065210u) * 4u), 1u);
-    sub_800423EC(path, 1u);
-    path = (const char *)psx_addr(R32(0x80059B6Cu + R32(0x80065210u) * 4u), 1u);
-    sub_8004225C(path, table + 0x40000u, 0x20000u);
-    sub_80015074(table + 0x40000u, table, 0x40000);
-    index = 1u;
-    if (R32(table) != 0u)
+    const char *path;
+    if (resource_heap.search >= RESOURCE_UNIT_LIMIT)
+        abort();
+    if (race_config.primary_vehicle >= UNLOCK_VEHICLE_COUNT)
+        abort();
+    path = paths[race_config.primary_vehicle];
+    data_file_aligned_size(path, 1u);
+    draft_agent1_missing_diagnostic("LOADING %s\n", path);
+    bytes = data_file_read(path, packed_vehicle, sizeof(packed_vehicle));
+    record = rnc_record(packed_vehicle, bytes);
+    decoded_bytes = record.decoded_bytes;
+    if (decoded_bytes < 60u || decoded_bytes > 0x40000u ||
+        decoded_bytes > (resource_heap.blocks[resource_heap.search].units - 1u) * 16u)
     {
-        slot = table + 4u;
-        do
-        {
-            R32(slot) += table;
-            ++index;
-            slot += 4u;
-        } while (R32(table) >= index);
+        xport_message_error("Demolition Racer: vehicle data", "Invalid decoded vehicle data size");
+        abort();
     }
-    palette = sub_80039ADC(0x80064CC0u);
-    textures[0] = sub_80039ADC(0x80064CC8u);
-    palette_x = (sint16)R16(palette + 12u);
-    x = (sint16)R16(textures[0] + 12u);
-    y = (sint16)R16(textures[0] + 14u);
-    R16(textures[0] + 16u) = (uint16)palette_x;
-    palette_y = (sint16)R16(palette + 14u);
-    R16(textures[0] + 18u) = (uint16)palette_y;
-    R16(textures[0] + 10u) = GetClut(palette_x, palette_y);
-    sub_8001B7B0(R32(table + 24u), (uint32)x, (uint32)y, (uint32)palette_x, (uint32)palette_y, 1u);
-    textures[1] = sub_80039ADC(0x80064CD0u);
-    sub_8001B7B0(R32(table + 28u), (uint32)(sint32)(sint16)R16(textures[1] + 12u), (uint32)(sint32)(sint16)R16(textures[1] + 14u), 0u, 0u, 0u);
-    textures[2] = sub_80039ADC(0x80064CD8u);
-    sub_8001B7B0(R32(table + 32u), (uint32)(sint32)(sint16)R16(textures[2] + 12u), (uint32)(sint32)(sint16)R16(textures[2] + 14u), 0u, 0u, 0u);
-    textures[3] = sub_80039ADC(0x80064CE0u);
-    sub_8001B7B0(R32(table + 36u), (uint32)(sint32)(sint16)R16(textures[3] + 12u), (uint32)(sint32)(sint16)R16(textures[3] + 14u), 0u, 0u, 0u);
-    textures[4] = sub_80039ADC(0x80064CE8u);
-    palette_x = (sint16)R16(palette + 12u);
-    x = (sint16)R16(textures[4] + 12u);
-    y = (sint16)R16(textures[4] + 14u);
-    R16(textures[4] + 16u) = (uint16)palette_x;
-    palette_y = (sint16)R16(palette + 14u);
-    R16(textures[4] + 18u) = (uint16)palette_y;
-    R16(textures[4] + 10u) = GetClut(palette_x, palette_y);
-    sub_8001B7B0(R32(table + 40u), (uint32)x, (uint32)y, 0u, 0u, 0u);
-    slot = sub_80039ADC(0x80064CF0u);
-    sub_8001B7B0(R32(table + 48u), (uint32)(sint32)(sint16)R16(slot + 12u), (uint32)(sint32)(sint16)R16(slot + 14u), (uint32)(sint32)(sint16)R16(slot + 16u), (uint32)(sint32)(sint16)R16(slot + 18u), 1u);
+    data = malloc(decoded_bytes);
+    if (!data)
+        abort();
+    rnc_unpack(&record, data, decoded_bytes);
+    vehicle_read_directory(&asset, data, decoded_bytes, 1);
+    palette = texture_lookup("carclut");
+    textures[0] = texture_lookup(damage_texture_names[0]);
+    palette_x = (sint16)palette->x;
+    x = (sint16)textures[0]->x;
+    y = (sint16)textures[0]->y;
+    textures[0]->clut_x = (uint16)palette_x;
+    palette_y = (sint16)palette->y;
+    textures[0]->clut_y = (uint16)palette_y;
+    textures[0]->clut = GetClut(palette_x, palette_y);
+    texture_upload_tim(asset.textures[0], (uint32)x, (uint32)y, (uint32)palette_x, (uint32)palette_y, 1u);
+    textures[1] = texture_lookup(damage_texture_names[1]);
+    texture_upload_tim(asset.textures[1], (uint32)(sint32)(sint16)textures[1]->x, (uint32)(sint32)(sint16)textures[1]->y, 0u, 0u, 0u);
+    textures[2] = texture_lookup(damage_texture_names[2]);
+    texture_upload_tim(asset.textures[2], (uint32)(sint32)(sint16)textures[2]->x, (uint32)(sint32)(sint16)textures[2]->y, 0u, 0u, 0u);
+    textures[3] = texture_lookup(damage_texture_names[3]);
+    texture_upload_tim(asset.textures[3], (uint32)(sint32)(sint16)textures[3]->x, (uint32)(sint32)(sint16)textures[3]->y, 0u, 0u, 0u);
+    textures[4] = texture_lookup("Locar");
+    palette_x = (sint16)palette->x;
+    x = (sint16)textures[4]->x;
+    y = (sint16)textures[4]->y;
+    textures[4]->clut_x = (uint16)palette_x;
+    palette_y = (sint16)palette->y;
+    textures[4]->clut_y = (uint16)palette_y;
+    textures[4]->clut = GetClut(palette_x, palette_y);
+    texture_upload_tim(asset.textures[4], (uint32)x, (uint32)y, 0u, 0u, 0u);
+    slot_tex = texture_lookup("stanhub");
+    texture_upload_tim(asset.hub, (uint32)(sint32)(sint16)slot_tex->x, (uint32)(sint32)(sint16)slot_tex->y, (uint32)(sint32)(sint16)slot_tex->clut_x, (uint32)(sint32)(sint16)slot_tex->clut_y, 1u);
     DrawSync(0);
     for (index = 0u; index < 5u; ++index)
     {
-        R8(textures[index] + 22u) = 128u;
-        R8(textures[index] + 23u) = 0u;
+        textures[index]->w = 128u;
+        textures[index]->h = 0u;
     }
-    chassis = sub_80039ADC(0x80064CF8u);
-    block = R32(table + 56u);
-    init_copy_chunks(0x80066BB0u, block, 13u);
-    {
-        uint32 words[3];
-        uint16 tail;
-        memcpy(words, psx_addr(block + 208u, 12u), 12u);
-        tail = R16(block + 220u);
-        memcpy(psx_addr(0x80066C80u, 12u), words, 12u);
-        R16(0x80066C8Cu) = tail;
-    }
-    block = R32(table + 56u);
-    init_copy_chunks(0x80066C90u, block + 224u, 8u);
-    R32(0x80066D10u) = R32(block + 352u);
-    block = R32(table + 56u);
-    init_copy_chunks(0x80066B2Cu, block + 356u, 8u);
-    R32(0x80066BACu) = R32(block + 484u);
-    if (R32(0x800593A0u) == 1u)
+    chassis = texture_lookup("Chassis");
+    vehicle_read_geometry(asset.metadata, asset.metadata_bytes);
+    read_drive_spec(&local_drive_spec, asset.metadata + 224u);
+    read_drive_spec(&opponent_drive_spec, asset.metadata + 356u);
+    if (race_config.track_kind == 1u)
         slot = 568u;
-    else if (R32(0x80064C14u) == 0u || R32(0x80064B68u) != 0u)
+    else if (race_config.last_local_player == 0u || race_config.split_vertical != 0u)
         slot = 488u;
     else
         slot = 648u;
-    init_copy_chunks(0x8007A9ECu, R32(table + 56u) + slot, 5u);
-    extra_b = (sint16)R16(0x80066C42u) > 0;
-    extra_a = (sint16)R16(0x80066C50u) > 0;
-    sub_80017484(R32(table + 4u));
-    sub_8001AB18(R32(table + 4u), chassis, textures[0]);
-    sub_80017484(R32(table + 8u));
-    sub_8001AB18(R32(table + 8u), chassis, textures[0]);
-    sub_80017484(R32(table + 12u));
-    sub_8001AB18(R32(table + 12u), chassis, textures[4]);
+    if (slot > asset.metadata_bytes || 80u > asset.metadata_bytes - slot)
+    {
+        xport_message_error("Demolition Racer: vehicle data", "Vehicle camera presets are truncated");
+        abort();
+    }
+    if (sizeof(CAMERA_PRESET) != 16u)
+        abort();
+    memcpy(camera_presets, asset.metadata + slot, 80u);
+    extra_b = (sint16)((uint16)car_part_specs[1].depth) > 0;
+    extra_a = (sint16)((uint16)car_part_specs[0].depth) > 0;
+    vehicle_prepare_model(asset.models[0], chassis, textures[0]);
+    vehicle_prepare_model(asset.models[1], chassis, textures[0]);
+    vehicle_prepare_model(asset.models[2], chassis, textures[4]);
     if (extra_a)
     {
-        sub_80017484(R32(table + 16u));
-        sub_8001AB18(R32(table + 16u), chassis, textures[1]);
+        vehicle_prepare_model(asset.models[3], chassis, textures[1]);
     }
     if (extra_b)
     {
-        sub_80017484(R32(table + 20u));
-        sub_8001AB18(R32(table + 20u), chassis, textures[1]);
+        vehicle_prepare_model(asset.models[4], chassis, textures[1]);
     }
-    player_count = R32(0x80065254u);
-    R32(0x80064CB4u) = 0u;
-    R32(0x80064CBCu) = 0u;
+    player_count = race_config.vehicle_count;
+    human_count = 0u;
+    ai_count = 0u;
     for (index = 0u; (sint32)index < (sint32)player_count; ++index)
     {
-        uint32 kind = R8(0x80059A28u + index);
+        uint32 kind = race_flow.control_kind[index];
         if (kind < 2u)
-            ++R32(0x80064CB4u);
+            ++human_count;
         else if (kind == 2u)
-            ++R32(0x80064CBCu);
+            ++ai_count;
     }
-    pool_count = R32(0x80065254u) - R32(0x80064CB4u);
+    pool_count = race_config.vehicle_count - human_count;
     if ((sint32)pool_count >= 6)
         pool_count = 5u;
     else if ((sint32)pool_count <= 0)
         pool_count = 1u;
-    bytes = R32(table + 8u) - R32(table + 4u);
-    R32(0x80064CB8u) = pool_count;
-    for (index = 0u; (sint32)index < (sint32)R32(0x80064CB4u); ++index)
+    if (human_count > 2u || ai_count > 16u || player_count > 16u)
+        abort();
+    vehicle_detail_pool.count = pool_count;
+    memset(vehicle_detail_pool.panels, 0, sizeof(vehicle_detail_pool.panels));
+    for (index = 0u; index < human_count; ++index)
     {
-        allocation = sub_80042544(bytes);
-        R32(0x80073BFCu + index * 4u) = allocation;
-        init_copy_model(allocation, R32(table + 4u), bytes);
+        local[index] = vehicle_copy_model(asset.models[0]);
     }
-    bytes = R32(table + 12u) - R32(table + 8u);
-    for (index = 0u; (sint32)index < (sint32)R32(0x80064CB8u); ++index)
+    for (index = 0u; index < pool_count; ++index)
     {
-        allocation = sub_80042544(bytes);
-        R32(0x80073C3Cu + index * 4u) = allocation;
-        init_copy_model(allocation, R32(table + 8u), bytes);
-        R8(0x80073BECu + index) = 255u;
+        vehicle_detail_pool.detailed[index] = vehicle_copy_model(asset.models[1]);
+        vehicle_detail_pool.occupant[index] = 255u;
     }
-    bytes = R32(table + 16u) - R32(table + 12u);
-    for (index = 0u; (sint32)index < (sint32)R32(0x80064CBCu); ++index)
+    for (index = 0u; index < ai_count; ++index)
     {
-        allocation = sub_80042544(bytes);
-        R32(0x80073C7Cu + index * 4u) = allocation;
-        init_copy_model(allocation, R32(table + 12u), bytes);
+        simple[index] = vehicle_copy_model(asset.models[2]);
     }
-    if (extra_a)
-        R32(0x80065268u) = R32(table + 20u) - R32(table + 16u);
-    if (extra_b)
-        R32(0x80065264u) = R32(table + 24u) - R32(table + 20u);
-    for (index = 0u; (sint32)index < (sint32)(R32(0x80064CB8u) + R32(0x80064CB4u)); ++index)
+    for (index = 0u; index < pool_count + human_count; ++index)
     {
         if (extra_a)
-        {
-            allocation = sub_80042544(R32(0x80065268u));
-            R32(0x80073CFCu + index * 4u) = allocation;
-            init_copy_model(allocation, R32(table + 16u), R32(0x80065268u));
-        }
+            vehicle_detail_pool.panels[0][index] = vehicle_copy_model(asset.models[3]);
         if (extra_b)
-        {
-            allocation = sub_80042544(R32(0x80065264u));
-            R32(0x80073CBCu + index * 4u) = allocation;
-            init_copy_model(allocation, R32(table + 20u), R32(0x80065264u));
-        }
+            vehicle_detail_pool.panels[1][index] = vehicle_copy_model(asset.models[4]);
     }
     ai_index = 0u;
     human_index = 0u;
-    extra_offset = R32(0x80064CB8u) * 4u;
-    for (index = 0u; (sint32)index < (sint32)R32(0x80065254u); ++index)
+    extra_offset = pool_count;
+    for (index = 0u; index < player_count; ++index)
     {
-        uint32 object = 0x80066D14u + index * 952u;
+        VEHICLE_MODELS *models = &vehicle_models[index];
         uint32 kind;
-        sub_800172A4(R32(table + 4u));
-        kind = R8(0x80059A28u + index);
+        vehicle_update_bounds(asset.models[0]);
+        kind = race_flow.control_kind[index];
         if (kind < 2u)
         {
-            allocation = R32(0x80073BFCu + human_index * 4u);
-            R32(object + 24u) = allocation;
-            R32(object + 28u) = allocation;
-            ++human_index;
-            R32(object + 32u) = extra_a ? R32(0x80073CFCu + extra_offset) : 0u;
+            models->base = local[human_index++];
+            models->current = models->base;
+            models->panel[0] = vehicle_detail_pool.panels[0][extra_offset];
+            models->panel[1] = vehicle_detail_pool.panels[1][extra_offset];
             if (extra_b)
-            {
-                R32(object + 36u) = R32(0x80073CBCu + extra_offset);
-                extra_offset += 4u;
-            }
-            else
-                R32(object + 36u) = 0u;
+                ++extra_offset;
         }
         else if (kind == 2u)
         {
-            allocation = R32(0x80073C7Cu + ai_index * 4u);
-            ++ai_index;
-            R32(object + 24u) = allocation;
-            R32(object + 28u) = allocation;
+            models->base = simple[ai_index++];
+            models->current = models->base;
         }
     }
-    return sub_8002F934(table + 60u);
+    result = vehicle_init_damage(&asset);
+    free(data);
+    return result;
 }
 
-uint32 sub_800172A4(uint32 model)
+uint32 vehicle_update_bounds(MODEL_MESH model)
 {
+    FUNCTION_MARKER(0x800172A4u, "SLUS_009.69");
     sint32 maximum_x = 0, maximum_y = 0, maximum_z = 0;
-    sint32 count = (sint16)R16(model + 14u), index, value, difference, vertical;
-    uint32 vertex = model + R32(model + 44u), width, depth, radius;
-    const uint32 geometry = 0x80066BB0u;
-    for (index = 0; index < count; ++index, vertex += 8u)
+    const MODEL_HEADER *header = (const MODEL_HEADER *)model.data;
+    const SVECTOR *vertices = (const SVECTOR *)(model.data + header->vertices_offset);
+    sint32 count = (sint16)header->vertex_count, index, value, difference, vertical;
+    uint32 width, depth, radius;
+    for (index = 0; index < count; ++index)
     {
-        value = (sint16)R16(vertex);
+        value = vertices[index].vx;
         if (maximum_x < value)
             maximum_x = value;
         if (maximum_x < -value)
             maximum_x = -value;
-        value = (sint16)R16(vertex + 2u);
+        value = vertices[index].vy;
         if (maximum_y < value)
             maximum_y = value;
         if (maximum_y < -value)
             maximum_y = -value;
-        value = (sint16)R16(vertex + 4u);
+        value = vertices[index].vz;
         if (maximum_z < value)
             maximum_z = value;
         if (maximum_z < -value)
             maximum_z = -value;
     }
-    difference = (sint16)R16(geometry + 132u) - (sint16)R16(geometry + 64u);
+    difference = wheel_geometry.half_width - wheel_geometry.mount[0].vx;
     if (maximum_x < difference)
         maximum_x = difference;
     width = (uint32)maximum_x + 20u;
     depth = (uint32)maximum_z - 20u;
-    R16(geometry + 32u) = (uint16)(0u - width);
-    R16(geometry + 34u) = (uint16)maximum_y;
-    R16(geometry + 36u) = (uint16)depth;
-    R16(geometry + 40u) = (uint16)width;
-    R16(geometry + 42u) = (uint16)maximum_y;
-    R16(geometry + 44u) = (uint16)depth;
-    R16(geometry + 48u) = (uint16)(0u - width);
-    R16(geometry + 50u) = (uint16)maximum_y;
-    R16(geometry + 52u) = (uint16)(0u - depth);
-    R16(geometry + 56u) = (uint16)width;
-    R16(geometry + 58u) = (uint16)maximum_y;
-    R16(geometry + 60u) = (uint16)(0u - depth);
-    vertical = (sint16)R16(geometry + 130u) * 181 / 256;
-    vertical -= (sint16)R16(geometry + 66u);
-    R16(geometry) = (uint16)(0u - width);
-    R16(geometry + 4u) = (uint16)depth;
-    R16(geometry + 8u) = (uint16)width;
-    R16(geometry + 12u) = (uint16)depth;
-    R16(geometry + 16u) = (uint16)(0u - width);
-    R16(geometry + 20u) = (uint16)(0u - depth);
-    R16(geometry + 24u) = (uint16)width;
-    R16(geometry + 28u) = (uint16)(0u - depth);
-    R16(geometry + 2u) = (uint16)(0u - (uint32)vertical);
-    R16(geometry + 10u) = (uint16)(0u - (uint32)vertical);
-    R16(geometry + 18u) = (uint16)(0u - (uint32)vertical);
-    R16(geometry + 26u) = (uint16)(0u - (uint32)vertical);
-    R16(geometry + 134u) = (uint16)vertical;
+    vehicle_collision_points[4].vx = (sint16)((uint16)(0u - width));
+    vehicle_collision_points[4].vy = (sint16)((uint16)maximum_y);
+    vehicle_collision_points[4].vz = (sint16)((uint16)depth);
+    vehicle_collision_points[5].vx = (sint16)((uint16)width);
+    vehicle_collision_points[5].vy = (sint16)((uint16)maximum_y);
+    vehicle_collision_points[5].vz = (sint16)((uint16)depth);
+    vehicle_collision_points[6].vx = (sint16)((uint16)(0u - width));
+    vehicle_collision_points[6].vy = (sint16)((uint16)maximum_y);
+    vehicle_collision_points[6].vz = (sint16)((uint16)(0u - depth));
+    vehicle_collision_points[7].vx = (sint16)((uint16)width);
+    vehicle_collision_points[7].vy = (sint16)((uint16)maximum_y);
+    vehicle_collision_points[7].vz = (sint16)((uint16)(0u - depth));
+    vertical = wheel_geometry.radius * 181 / 256;
+    vertical -= wheel_geometry.mount[0].vy;
+    vehicle_collision_points[0].vx = (sint16)((uint16)(0u - width));
+    vehicle_collision_points[0].vz = (sint16)((uint16)depth);
+    vehicle_collision_points[1].vx = (sint16)((uint16)width);
+    vehicle_collision_points[1].vz = (sint16)((uint16)depth);
+    vehicle_collision_points[2].vx = (sint16)((uint16)(0u - width));
+    vehicle_collision_points[2].vz = (sint16)((uint16)(0u - depth));
+    vehicle_collision_points[3].vx = (sint16)((uint16)width);
+    vehicle_collision_points[3].vz = (sint16)((uint16)(0u - depth));
+    vehicle_collision_points[0].vy = (sint16)((uint16)(0u - (uint32)vertical));
+    vehicle_collision_points[1].vy = (sint16)((uint16)(0u - (uint32)vertical));
+    vehicle_collision_points[2].vy = (sint16)((uint16)(0u - (uint32)vertical));
+    vehicle_collision_points[3].vy = (sint16)((uint16)(0u - (uint32)vertical));
+    vehicle_bounds.lower_height = (sint16)(uint16)vertical;
     radius = sub_8003B674(width * width + (uint32)vertical * (uint32)vertical + depth * depth);
-    R16(geometry + 128u) = (uint16)radius;
+    vehicle_bounds.radius = (sint16)(uint16)radius;
     return radius;
 }
 
-uint32 sub_8002F934(uint32 table)
+static uint32 vehicle_init_damage(const VEHICLE_ASSET *asset)
 {
-    uint32 side, index, cursor, total, allocation, model, heads, end, vertices;
-    uint32 group, ordinal, input, entries, node, linkage;
+    FUNCTION_MARKER(0x8002F934u, "SLUS_009.69");
+    uint32 index;
     const uint32 gp = 0x80064A10u;
     R8(gp + 2521u) = 0u;
     R8(gp + 2520u) = 0u;
@@ -711,145 +784,76 @@ uint32 sub_8002F934(uint32 table)
     R8(gp + 2528u) = 0u;
     R8(gp + 2533u) = 0u;
     R8(gp + 2532u) = 0u;
-    R8(gp + 2536u) = 0u;
-    R8(gp + 2540u) = 255u;
-    R32(gp + 2544u) = 0u;
-    sub_8002FCE0();
+    vehicle_destruction.count = 0u;
+    vehicle_destruction.sound_player = -1;
+    debris_serial = 0u;
+    vehicle_load_damage_pages();
     {
-        uint32 count = R32(0x80065254u), pool = R32(0x80064CB8u);
+        uint32 count = race_config.vehicle_count, pool = vehicle_detail_pool.count;
         for (index = 0u; (sint32)index < (sint32)count; ++index)
         {
-            R16(0x80066E58u + index * 952u) = 0u;
+            vehicle_damage[index].displayed = 0;
             if ((sint32)index < (sint32)pool)
-                R32(0x8007A3F8u + index * 4u) = 0u;
+                vehicle_detail_pool.previous[index] = NULL;
         }
     }
-    cursor = table;
-    for (side = 0u; side < 2u; ++side)
-    {
-        total = 0u;
-        for (group = 0u; group < 13u; ++group)
-        {
-            input = R32(cursor);
-            cursor += 4u;
-            total += 1u + ((R32(cursor) - input) >> 3);
-        }
-        allocation = sub_80042544(total * 16u);
-        R32(0x800650B4u + side * 4u) = allocation;
-        if (allocation == 0u)
-            xport_mips_break(0x000101CDu);
-    }
-    cursor = table;
-    for (side = 0u; side < 2u; ++side)
-    {
-        model = side != 0u ? R32(0x80073C3Cu) : R32(0x80066D2Cu);
-        heads = 0x8007A438u + side * 600u;
-        end = heads + (uint32)((sint32)(sint16)R16(model + 14u) * 2);
-        vertices = model + R32(model + 44u);
-        linkage = heads;
-        while (linkage < end)
-        {
-            R16(linkage) = 0u;
-            linkage += 2u;
-        }
-        R16(linkage) = 65535u;
-        ordinal = 0u;
-        for (group = 0u; group < 13u; ++group)
-        {
-            input = R32(cursor);
-            cursor += 4u;
-            entries = (R32(cursor) - input) >> 3;
-            node = R32(0x800650B4u + side * 4u) + ordinal * 16u;
-            R32(0x8007A330u + side * 52u + group * 4u) = node;
-            linkage = entries != 0u ? node + 12u : linkage;
-            for (index = 0u; (sint32)index < (sint32)entries; ++index)
-            {
-                sint32 vertex_index = (sint16)R16(input + 6u);
-                uint32 vertex = vertices + (uint32)vertex_index * 8u;
-                uint32 head = heads + (uint32)vertex_index * 2u;
-                sint32 previous;
-                R32(linkage) = (R32(linkage) & 0x000FFFFFu) | ((uint32)vertex_index << 20);
-                R8(linkage) = (uint8)group;
-                R16(linkage - 10u) = R16(vertex);
-                R16(linkage - 6u) = R16(vertex + 2u);
-                R16(linkage - 2u) = R16(vertex + 4u);
-                R16(node) = R16(input);
-                R16(linkage - 8u) = R16(input + 2u);
-                R16(linkage - 4u) = R16(input + 4u);
-                previous = (sint16)R16(head);
-                if (previous == 0)
-                {
-                    R32(linkage) &= 0xFFF000FFu;
-                    R16(head) = (uint16)(ordinal + index + 1u);
-                }
-                else
-                {
-                    uint32 previous_node = R32(0x800650B4u + side * 4u) + (uint32)previous * 16u - 16u;
-                    uint32 previous_link = R32(previous_node + 12u) & 0x000FFF00u;
-                    if (previous_link == 0u)
-                        previous_link = ((uint32)previous & 4095u) << 8;
-                    R32(linkage) = (R32(linkage) & 0xFFF000FFu) | previous_link;
-                    R32(previous_node + 12u) = (R32(previous_node + 12u) & 0xFFF000FFu) | (((uint32)((sint32)(sint16)(ordinal + index) + 1) & 4095u) << 8);
-                }
-                linkage += 16u;
-                node += 16u;
-                input += 8u;
-            }
-            R8(node + 12u) = 255u;
-            ordinal += 1u + entries;
-        }
-    }
-    /* The callee overwrites A1 before reading it */
-    return sub_8002FDA4(65535u);
+    vehicle_build_deformation(asset, 0u, vehicle_models[0].current);
+    vehicle_build_deformation(asset, 1u, vehicle_detail_pool.detailed[0]);
+    return vehicle_reset_damage(65535u);
 }
 
-void sub_8002FCE0(void)
+static void vehicle_load_damage_pages(void)
 {
-    uint32 index, texture;
+    FUNCTION_MARKER(0x8002FCE0u, "SLUS_009.69");
+    uint32 index;
+    const TEXTURE_RECORD *texture;
     /* These immutable strings equal the original formatter results Hicar through Hicar4 */
     for (index = 0u; index < 4u; ++index)
     {
-        texture = sub_80039ADC(0x80064CC8u + index * 8u);
-        R16(0x8007A324u + index * 2u) = R16(texture + 8u);
+        texture = texture_lookup(damage_texture_names[index]);
+        vehicle_damage_materials.page[index] = texture->tpage;
     }
-    texture = sub_80039ADC(0x800650C8u);
-    R16(0x8007A32Cu) = R16(texture + 8u);
-    texture = sub_80039ADC(0x800650D0u);
-    R16(0x8007A32Eu) = R16(texture + 8u);
+    texture = texture_lookup("Locar");
+    vehicle_damage_materials.page[DAMAGE_LOW_DETAIL_PAGE] = texture->tpage;
+    texture = texture_lookup("Chassis");
+    vehicle_damage_materials.chassis = texture->tpage;
 }
 
-uint32 sub_8002FDA4(uint32 mask)
+uint32 vehicle_reset_damage(uint32 mask)
 {
+    FUNCTION_MARKER(0x8002FDA4u, "SLUS_009.69");
     uint32 index;
-    for (index = 0u; (sint32)index < (sint32)R32(0x80065254u); ++index)
+    for (index = 0u; (sint32)index < (sint32)race_config.vehicle_count; ++index)
     {
         if (((1u << (index & 31u)) & mask) != 0u)
         {
-            uint32 object = 0x80066E4Cu + index * 952u;
-            uint32 value, entry, offset;
-            R8(object + 66u) = 0u;
-            R8(object + 65u) = 255u;
-            R16(object + 8u) = 0u;
-            entry = R32(0x800651E4u) + R32(0x80065210u) * 4u;
-            if ((sint32)R32(0x80064C14u) < (sint32)index)
+            uint32 value, offset;
+            vehicle_damage[index].flags = 0u;
+            vehicle_damage[index].light_mask = 255u;
+            vehicle_damage[index].total = 0;
+            if ((sint32)race_config.last_local_player < (sint32)index)
             {
-                value = R16(entry + 2782u) * R8(0x800661E4u + index * 44u);
+                value = level_info.health[race_config.primary_vehicle].opponent * race_roster[index].health_scale;
                 if ((sint32)value < 0)
                     value += 127u;
                 value >>= 7;
             }
             else
-                value = R16(entry + 2780u);
-            R16(object + 10u) = (uint16)value;
+                value = level_info.health[race_config.primary_vehicle].local;
+            vehicle_damage[index].limit = (sint16)value;
             for (offset = 0u; offset < 13u; ++offset)
-                R16(object + 50u - offset * 2u) = 0u;
+            {
+                vehicle_damage[index].region[12u - offset] = 0;
+            }
             for (offset = 0u; offset < 13u; ++offset)
-                R8(object + 64u - offset) = 0u;
-            R16(object + 20u) = R16(0x80066C54u);
-            R16(object + 18u) = R16(0x80066C46u);
+            {
+                vehicle_damage[index].stage[12u - offset] = 0;
+            }
+            vehicle_damage[index].panels[0].angle = car_part_specs[0].min_angle;
+            vehicle_damage[index].panels[1].angle = car_part_specs[1].min_angle;
         }
     }
-    R8(0x800653F8u) = 0u;
-    R8(0x800653FCu) = 255u;
+    vehicle_destruction.count = 0u;
+    vehicle_destruction.sound_player = -1;
     return 0xFFFFFFFFu;
 }

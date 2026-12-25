@@ -51,17 +51,3 @@ uint32 dr_pair_squared_distance(const VECTOR *vector)
     }
     return (uint32)pair_checked_add(pair_checked_add(squares[0], squares[1]), squares[2]);
 }
-
-/* Original 4ACF4 uses a different output scale from 4E4D4 */
-uint32 dr_pair_sqrt_q12(sint32 value)
-{
-    uint32 leading = pair_leading(value), even, normalized, table;
-    sint32 shift;
-    if (leading == 32u)
-        return 0u;
-    even = leading & ~1u;
-    shift = (19 - (sint32)even) >> 1;
-    normalized = even >= 24u ? (uint32)value << ((even - 24u) & 31u) : (uint32)(value >> ((24u - even) & 31u));
-    table = (uint32)(sint32)(sint16)r_u16(0x800602C0u + (normalized - 64u) * 2u);
-    return shift < 0 ? table >> ((uint32)-shift & 31u) : table << ((uint32)shift & 31u);
-}

@@ -25,65 +25,66 @@ static sint32 df_product(sint32 a, sint32 b)
     return df_shift(df_mul(a, b), 8u);
 }
 
-/* Full GAME 9745C leaf with wrapping fixed-point arithmetic */
-void game_8009745C(uint32 object, uint32 model, sint32 force_x, sint32 force_z)
+void vehicle_update_suspension(uint32 vehicle, sint32 force_x, sint32 force_z)
 {
-    sint32 stiffness = (sint16)r_u16(model + 94u);
-    sint32 damping = (sint16)r_u16(model + 96u);
-    sint32 coupling = (sint16)r_u16(model + 98u);
-    sint32 limit = (sint16)r_u16(model + 100u);
-    sint32 auxiliary = (sint16)r_u16(model + 102u);
+    FUNCTION_MARKER(0x8009745Cu, "GAME.BIN");
+    const DRIVE_SPEC *spec = vehicle_drive[vehicle].spec;
+    sint32 stiffness = spec->stiffness;
+    sint32 damping = spec->damping;
+    sint32 coupling = spec->force_coupling;
+    sint32 limit = spec->travel_limit;
+    sint32 auxiliary = spec->clearance_gain;
     sint32 negative_limit = (sint32)(0u - (uint32)limit);
     sint32 velocity, position, projection, x, z, timestep;
-    uint32 index, axis, sample;
+    VEHICLE_GROUND *ground = &vehicle_ground[vehicle];
+    uint32 index;
     for (index = 0u; index < 4u; ++index)
     {
-        axis = object + index * 4u;
-        sample = object + 760u + index * 16u;
-        x = df_sub(r_s32(sample), df_shift(r_s32(object + 100u), 8u));
-        z = df_sub(r_s32(sample + 8u), df_shift(r_s32(object + 108u), 8u));
+        const sint32 *sample = ground->wheel_center[index];
+        x = df_sub(sample[0], df_shift(vehicle_position[vehicle][0], 8u));
+        z = df_sub(sample[2], df_shift(vehicle_position[vehicle][2], 8u));
         projection = df_shift(df_add(df_mul(force_x, x), df_mul(force_z, z)), 8u);
-        velocity = df_add(r_s32(axis + 856u), df_product(projection, coupling));
-        velocity = df_add(velocity, df_product(r_s32(axis + 872u), auxiliary));
-        velocity = df_sub(velocity, df_add(df_product(r_s32(axis + 840u), stiffness), df_product(velocity, damping)));
+        velocity = df_add(ground->travel_velocity[index], df_product(projection, coupling));
+        velocity = df_add(velocity, df_product(ground->clearance[index], auxiliary));
+        velocity = df_sub(velocity, df_add(df_product(ground->travel[index], stiffness), df_product(velocity, damping)));
         if ((uint32)velocity + 15u < 31u)
             velocity = 0;
-        timestep = r_s32(0x800651C4u);
-        w_u32(axis + 856u, (uint32)velocity);
-        position = df_add(r_s32(axis + 840u), df_product(velocity, timestep));
-        w_u32(axis + 840u, (uint32)position);
+        timestep = ((sint32)race_clock.step);
+        ground->travel_velocity[index] = velocity;
+        position = df_add(ground->travel[index], df_product(velocity, timestep));
+        ground->travel[index] = position;
         if (position > limit)
         {
-            w_u32(axis + 840u, (uint32)limit);
-            w_u32(axis + 856u, 0u);
+            ground->travel[index] = limit;
+            ground->travel_velocity[index] = 0;
         }
-        position = r_s32(axis + 840u);
+        position = ground->travel[index];
         if (position < negative_limit)
         {
-            w_u32(axis + 840u, (uint32)negative_limit);
-            w_u32(axis + 856u, 0u);
+            ground->travel[index] = negative_limit;
+            ground->travel_velocity[index] = 0;
         }
     }
-    x = df_shift(df_add(r_s32(object + 760u), r_s32(object + 776u)), 1u);
-    x = df_sub(x, df_shift(r_s32(object + 100u), 8u));
-    z = df_shift(df_add(r_s32(object + 768u), r_s32(object + 784u)), 1u);
-    z = df_sub(z, df_shift(r_s32(object + 108u), 8u));
+    x = df_shift(df_add(ground->wheel_center[0][0], ground->wheel_center[1][0]), 1u);
+    x = df_sub(x, df_shift(vehicle_position[vehicle][0], 8u));
+    z = df_shift(df_add(ground->wheel_center[0][2], ground->wheel_center[1][2]), 1u);
+    z = df_sub(z, df_shift(vehicle_position[vehicle][2], 8u));
     projection = df_shift(df_add(df_mul(force_x, x), df_mul(force_z, z)), 8u);
-    velocity = df_add(r_s32(object + 836u), df_product(projection, coupling));
-    velocity = df_sub(velocity, df_add(df_product(r_s32(object + 832u), stiffness), df_product(velocity, damping)));
-    timestep = r_s32(0x800651C4u);
-    w_u32(object + 836u, (uint32)velocity);
-    position = df_add(r_s32(object + 832u), df_product(velocity, timestep));
-    w_u32(object + 832u, (uint32)position);
+    velocity = df_add(ground->axle_velocity, df_product(projection, coupling));
+    velocity = df_sub(velocity, df_add(df_product(ground->axle_travel, stiffness), df_product(velocity, damping)));
+    timestep = ((sint32)race_clock.step);
+    ground->axle_velocity = velocity;
+    position = df_add(ground->axle_travel, df_product(velocity, timestep));
+    ground->axle_travel = position;
     if (position > limit)
     {
-        w_u32(object + 832u, (uint32)limit);
-        w_u32(object + 836u, 0u);
+        ground->axle_travel = limit;
+        ground->axle_velocity = 0;
     }
-    position = r_s32(object + 832u);
+    position = ground->axle_travel;
     if (position < negative_limit)
     {
-        w_u32(object + 832u, (uint32)negative_limit);
-        w_u32(object + 836u, 0u);
+        ground->axle_travel = negative_limit;
+        ground->axle_velocity = 0;
     }
 }

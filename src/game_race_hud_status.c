@@ -1,4 +1,14 @@
+#include <stdlib.h>
+
 #include "draft_signatures.h"
+
+const HUD_START hud_start_defaults = {
+    0u, 0u, 0u, {0u, 0u}, {0u, 0u}, 0u,
+    {30u, 60u, 90u, 120u, 150u}
+};
+HUD_START hud_start;
+
+static const uint8 start_sound[6] = {255u, 255u, 32u, 32u, 31u, 255u};
 
 static uint32 hud_center(uint32 extent, uint32 size)
 {
@@ -8,73 +18,66 @@ static uint32 hud_center(uint32 extent, uint32 size)
 
 static void hud_status_color(uint32 index, uint8 red, uint8 green, uint8 blue)
 {
-    uint32 packet = 0x800C3C28u + index * 40u;
-    w_u8(packet + 4u, red);
-    w_u8(packet + 5u, green);
-    w_u8(packet + 6u, blue);
+    POLY_FT4 *packet = hud_start.light + index;
+    setRGB0(packet, red, green, blue);
 }
 
-static void hud_status_quad(uint32 packet, uint32 x, uint32 y, uint32 width, uint32 height)
+static void hud_status_quad(POLY_FT4 *packet, uint32 x, uint32 y, uint32 width, uint32 height)
 {
-    w_u16(packet + 8u, (uint16)x);
-    w_u16(packet + 10u, (uint16)y);
-    w_u16(packet + 16u, (uint16)(x + width));
-    w_u16(packet + 18u, (uint16)y);
-    w_u16(packet + 24u, (uint16)x);
-    w_u16(packet + 26u, (uint16)(y + height));
-    w_u16(packet + 32u, (uint16)(x + width));
-    w_u16(packet + 34u, (uint16)(y + height));
+    setXY4(packet, x, y, x + width, y, x, y + height, x + width, y + height);
 }
 
-static void hud_status_link(uint32 packet)
+static void hud_status_link(POLY_FT4 *packet)
 {
-    uint32 owner = r_u32(0x80065118u), head = r_u32(owner + 0x70u);
-    w_u32(packet, (r_u32(packet) & 0xFF000000u) | (r_u32(head + 4u) & 0xFFFFFFu));
-    head = r_u32(owner + 0x70u);
-    w_u32(head + 4u, (r_u32(head + 4u) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    AddPrim(frame_state.current->ot + 1u, packet);
 }
 
-void game_800A23CC(uint32 port)
+void hud_start_draw(uint32 port)
 {
-    uint32 elapsed, phase = 1u, texture, width, height, x, y, buffer, index, n, multiple;
-    if ((sint32)r_u32(0x80064CB0u) > 0 || r_u32(0x800BEEACu) == 1u)
+    FUNCTION_MARKER(0x800A23CCu, "GAME.BIN");
+    uint32 elapsed, phase = 1u;
+    const TEXTURE_RECORD *texture;
+    uint32 width, height, x, y, buffer, index, n, multiple;
+    if ((sint32)r_u32(0x80064CB0u) > 0 || hud_start.done == 1u)
         return;
-    if (!r_u32(0x800BEEB0u))
-        w_u32(0x800BEEB0u, r_u32(0x80064A30u));
-    elapsed = r_u32(0x80064A30u) - r_u32(0x800BEEB0u);
-    if ((uint32)(sint32)(sint16)r_u16(0x800BEED0u) < elapsed)
+    if (port >= 2u || frame_state.buffer_index >= 2u)
+        abort();
+    if (!hud_start.start_tick)
+        hud_start.start_tick = race_clock.tick;
+    elapsed = race_clock.tick - hud_start.start_tick;
+    if ((uint32)(sint32)(sint16)hud_start.phase_ticks[0] < elapsed)
     {
         while (phase < 5u)
         {
-            uint32 passed = (uint32)(sint32)(sint16)r_u16(0x800BEED0u + phase * 2u) < elapsed;
+            uint32 passed = (uint32)(sint32)(sint16)hud_start.phase_ticks[phase] < elapsed;
             ++phase;
             if (!passed)
                 break;
         }
     }
-    multiple = r_u32(0x800593A8u);
-    texture = r_u32(0x800C3B80u);
-    width = multiple ? (r_u32(0x80064B68u) ? 160u : 320u) : 320u;
-    height = multiple ? (r_u32(0x80064B68u) ? 256u : 128u) : 256u;
-    x = hud_center(width, r_u8(texture + 22u));
-    y = hud_center(height, r_u8(texture + 23u));
-    w_u32(0x800C3FE8u, x);
-    w_u32(0x800C3FF0u, y);
+    multiple = race_config.split_active;
+    texture = hud_textures.go;
+    width = multiple ? (race_config.split_vertical ? 160u : 320u) : 320u;
+    height = multiple ? (race_config.split_vertical ? 256u : 128u) : 256u;
+    x = hud_center(width, texture->w);
+    y = hud_center(height, texture->h);
+    hud_start.x[0] = x;
+    hud_start.y[0] = y;
     if (multiple)
     {
-        w_u32(0x800C3FECu, x);
-        w_u32(0x800C3FF4u, y);
+        hud_start.x[1] = x;
+        hud_start.y[1] = y;
     }
-    if (phase != r_u8(0x800C4090u))
+    if (phase != hud_start.phase)
     {
         uint32 sound;
-        w_u8(0x800C4090u, (uint8)phase);
-        sound = r_u8(0x800BEE9Cu + phase);
+        hud_start.phase = (uint8)phase;
+        sound = start_sound[phase];
         /* Original unsigned-byte load never equals the negative-one sentinel */
         if (sound != 0xFFFFFFFFu)
             sub_8001E858(sound, 0xFFFFFFFFu, 4096u, 0u, 4096u);
     }
-    buffer = r_u32(0x80065128u);
+    buffer = frame_state.buffer_index;
     index = port * 12u + buffer * 6u;
     switch (phase)
     {
@@ -89,25 +92,25 @@ void game_800A23CC(uint32 port)
             hud_status_color(index + 3u, 50u, 240u, 50u);
             hud_status_color(index + 4u, 50u, 240u, 50u);
             hud_status_color(index + 5u, 50u, 240u, 50u);
-            w_u32(0x800BEEA8u, 1u);
+            hud_start.released = 1u;
             break;
         case 5u:
-            w_u32(0x800BEEACu, 1u);
+            hud_start.done = 1u;
             break;
         default:
             break;
     }
-    texture = r_u32(0x800C3B80u);
-    x = r_u32(0x800C3FE8u + (multiple ? port * 4u : 0u));
-    y = r_u32(0x800C3FF0u + (multiple ? port * 4u : 0u));
-    hud_status_quad(0x800C3B88u + (buffer + (multiple ? port * 2u : 0u)) * 40u, x, y, r_u8(texture + 22u), r_u8(texture + 23u));
-    texture = r_u32(0x800C3B84u);
+    texture = hud_textures.go;
+    x = hud_start.x[multiple ? port : 0u];
+    y = hud_start.y[multiple ? port : 0u];
+    hud_status_quad(hud_start.go + buffer + (multiple ? port * 2u : 0u), x, y, texture->w, texture->h);
+    texture = hud_textures.lighton;
     index = buffer * 6u + (multiple ? port * 12u : 0u);
     for (n = 0u; n < 3u; ++n)
-        hud_status_quad(0x800C3C28u + (index + n) * 40u, x + 6u + n * 19u, y + 4u, r_u8(texture + 22u), r_u8(texture + 23u));
+        hud_status_quad(hud_start.light + index + n, x + 6u + n * 19u, y + 4u, texture->w, texture->h);
     for (n = 3u; n < 6u; ++n)
-        hud_status_quad(0x800C3C28u + (index + n) * 40u, x + 6u + (n - 3u) * 19u, y + 20u, r_u8(texture + 22u), r_u8(texture + 23u));
+        hud_status_quad(hud_start.light + index + n, x + 6u + (n - 3u) * 19u, y + 20u, texture->w, texture->h);
     for (n = 0u; n < 6u; ++n)
-        hud_status_link(0x800C3C28u + (index + n) * 40u);
-    hud_status_link(0x800C3B88u + (buffer + (multiple ? port * 2u : 0u)) * 40u);
+        hud_status_link(hud_start.light + index + n);
+    hud_status_link(hud_start.go + buffer + (multiple ? port * 2u : 0u));
 }

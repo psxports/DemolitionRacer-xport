@@ -1,50 +1,28 @@
 #include "draft_signatures.h"
-#define R32(a) (*(uint32 *)psx_addr((a), 4u))
-#define R16(a) (*(uint16 *)psx_addr((a), 2u))
-#define R8(a) (*(uint8 *)psx_addr((a), 1u))
 
-void game_800A81F0(uint32 packet, uint32 frames)
+void effect_prepare_quad(const RACE_EFFECT *node)
 {
-    uint32 frame = R32(frames) + R8(frames + 9u) * 28u, texture;
-    uint32 color, uv0, uv1;
-    uint16 uv2, uv3;
-    uint8 length;
-    if (R32(0x800C4200u) != (uint32)(sint32)(sint16)R16(frame + 10u))
+    FUNCTION_MARKER(0x800A81F0u, "GAME.BIN");
+    QUAD_FRAME *frame = node->detail.quad.frame;
+    const TEXTURE_RECORD *texture;
+    uint32 bank, u, v, right, bottom;
+    if (race_effects.generation != (uint32)(sint32)frame->generation)
+        frame->texture = texture_lookup(frame->name);
+    texture = frame->texture;
+    u = texture->u;
+    v = texture->v;
+    right = u + texture->w - 1u;
+    bottom = v + texture->h - 1u;
+    for (bank = 0; bank < 2u; ++bank)
     {
-        texture = sub_80039ADC(frame);
-        R32(frame + 12u) = texture;
+        POLY_FT4 *packet = &node->packets[bank];
+        setPolyFT4(packet);
+        setSemiTrans(packet, 1);
+        setRGB0(packet, node->color[0], node->color[1], node->color[2]);
+        setUV4(packet, u, v, right, v, u, bottom, right, bottom);
+        packet->p[0].attr = texture->clut;
+        packet->p[1].attr = (uint16)((texture->tpage & 0xFF9Fu) | ((frame->blend & 3u) << 5));
     }
-    else
-        texture = R32(frame + 12u);
-    R8(packet + 3u) = 9u;
-    R8(packet + 7u) = 0x2Cu;
-    R16(packet + 22u) = (uint16)((R16(texture + 8u) & 0xFF9Fu) | ((R8(frame + 26u) & 3u) << 5));
-    R16(packet + 14u) = R16(texture + 10u);
-    R8(packet + 12u) = R8(texture + 24u);
-    R8(packet + 13u) = R8(texture + 25u);
-    R8(packet + 20u) = (uint8)(R8(texture + 22u) + R8(texture + 24u) + 255u);
-    R8(packet + 21u) = R8(texture + 25u);
-    R8(packet + 28u) = R8(texture + 24u);
-    R8(packet + 29u) = (uint8)(R8(texture + 23u) + R8(texture + 25u) + 255u);
-    R8(packet + 36u) = (uint8)(R8(texture + 22u) + R8(texture + 24u) + 255u);
-    R8(packet + 37u) = (uint8)(R8(texture + 23u) + R8(texture + 25u) + 255u);
-    R8(packet + 4u) = R8(frames + 4u);
-    R8(packet + 5u) = R8(frames + 5u);
-    color = (R8(packet + 7u) | 2u) & 0xFEu;
-    R8(packet + 6u) = R8(frames + 6u);
-    R8(packet + 7u) = (uint8)color;
-    length = R8(packet + 3u);
-    color = R32(packet + 4u);
-    uv0 = R32(packet + 12u);
-    uv1 = R32(packet + 20u);
-    uv2 = R16(packet + 28u);
-    uv3 = R16(packet + 36u);
-    R8(packet + 43u) = length;
-    R32(packet + 44u) = color;
-    R32(packet + 52u) = uv0;
-    R32(packet + 60u) = uv1;
-    R16(packet + 68u) = uv2;
-    R16(packet + 76u) = uv3;
 }
 
 static sint16 animation_coordinate(uint32 value, uint32 camera)
@@ -54,38 +32,42 @@ static sint16 animation_coordinate(uint32 value, uint32 camera)
     return (sint16)((uint32)((sint32)value >> 8) - camera);
 }
 
-void game_800A8DD8(uint32 object)
+void effect_draw_line(const RACE_EFFECT *node)
 {
-    uint32 packet = object + 12u + R32(0x80065128u) * 20u, axis, slot, head;
+    FUNCTION_MARKER(0x800A8DD8u, "GAME.BIN");
+    LINE_G2 *packet = &node->detail.line.packets[frame_state.buffer_index];
+    uint32 axis;
     SVECTOR first, second;
     sint32 screen, flags, depth;
     sint16 a[3], b[3];
     for (axis = 0u; axis < 3u; ++axis)
-        a[axis] = animation_coordinate(R32(object + 52u + axis * 4u), R32(0x80081BB8u + axis * 4u));
+    {
+        a[axis] = animation_coordinate(node->position[axis], (uint32)geometry.view_rot.t[axis]);
+    }
     first.vx = a[0];
     first.vy = a[1];
     first.vz = a[2];
     first.pad = 0;
     gte_project_full_depth(&first, &screen, &flags);
     for (axis = 0u; axis < 3u; ++axis)
-        b[axis] = animation_coordinate(R32(object + 64u + axis * 4u), R32(0x80081BB8u + axis * 4u));
+    {
+        b[axis] = animation_coordinate(node->detail.line.previous_position[axis], (uint32)geometry.view_rot.t[axis]);
+    }
     second.vx = b[0];
     second.vy = b[1];
     second.vz = b[2];
     second.pad = 0;
     if ((uint32)flags & 0x01C66000u)
         return;
-    R32(packet + 8u) = (uint32)screen;
+    packet->p[0].xy.x = (sint16)screen;
+    packet->p[0].xy.y = (sint16)((uint32)screen >> 16);
     depth = gte_project_full_depth(&second, &screen, &flags);
     if ((uint32)flags & 0x01C66000u)
         return;
-    R32(packet + 16u) = (uint32)screen;
+    packet->p[1].xy.x = (sint16)screen;
+    packet->p[1].xy.y = (sint16)((uint32)screen >> 16);
     depth >>= 2;
-    if (depth <= 0 || depth >= (sint32)R32(0x800654F0u))
+    if (depth <= 0 || depth >= (sint32)frame_state.ot_entries)
         return;
-    slot = R32(R32(0x80065118u) + 112u) + (uint32)depth * 4u;
-    head = R32(slot);
-    R32(packet) = (R32(packet) & 0xFF000000u) | (head & 0xFFFFFFu);
-    slot = R32(R32(0x80065118u) + 112u) + (uint32)depth * 4u;
-    R32(slot) = (R32(slot) & 0xFF000000u) | (packet & 0xFFFFFFu);
+    AddPrim(frame_state.current->ot + depth, packet);
 }

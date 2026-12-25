@@ -6,7 +6,6 @@
 #define R8(a) (*(uint8 *)psx_addr((a), 1u))
 extern sint32 draft_agent3_missing_800437EC(uint32 angle);
 extern sint32 draft_agent3_missing_8004388C(uint32 angle);
-extern uint32 sub_8001ED2C(uint32 sound, uint32 voice, uint32 volume, sint32 frequency, uint32 position, uint32 velocity);
 extern void game_8009082C(uint32 owner, uint32 value);
 
 static uint32 collision_shift(uint32 value, uint32 shift)
@@ -44,30 +43,31 @@ static void collision_pending(uint32 target, uint32 a, uint32 b, uint32 c)
     abort();
 }
 
-void game_80091A6C(uint32 object, uint32 position, uint32 angle, sint32 penetration, uint32 wheel)
+void vehicle_resolve_wall_impact(uint32 object, const sint32 position[3], uint32 angle, sint32 penetration, uint32 wheel)
 {
+    FUNCTION_MARKER(0x80091A6Cu, "GAME.BIN");
     uint32 cosine = (uint32)draft_agent3_missing_800437EC(angle), sine = (uint32)draft_agent3_missing_8004388C(angle);
     uint32 depth = (uint32)penetration - 4u, dx = collision_shift((0u - depth) * sine, 4u), dz = collision_shift(depth * cosine, 4u);
-    uint32 vx = R32(object + 112u), vz = R32(object + 120u), angular;
+    uint32 vx = (uint32)vehicle_velocity[((object - 0x80066D14u) / 952u)][0], vz = (uint32)vehicle_velocity[((object - 0x80066D14u) / 952u)][2], angular;
     uint32 longitudinal_raw, along, across, lever, approach, mass, owner, impulse, spin, normal_velocity, tangent, value;
-    uint32 px = R32(object + 100u), pz = R32(object + 108u);
-    angular = R32(object + 140u);
-    R32(object + 100u) = px + dx;
+    uint32 px = (uint32)vehicle_position[((object - 0x80066D14u) / 952u)][0], pz = (uint32)vehicle_position[((object - 0x80066D14u) / 952u)][2];
+    angular = (uint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][1];
+    vehicle_position[((object - 0x80066D14u) / 952u)][0] = (sint32)(uint32)(px + dx);
     pz += dz;
-    R32(object + 108u) = pz;
+    vehicle_position[((object - 0x80066D14u) / 952u)][2] = (sint32)(uint32)(pz);
     longitudinal_raw = vx * cosine + vz * sine;
     if ((sint32)longitudinal_raw < 0)
         longitudinal_raw += 4095u;
     along = (uint32)((sint32)longitudinal_raw >> 12);
     across = collision_shift(vz * cosine - vx * sine, 12u);
-    value = (uint32)((sint32)(R32(object + 100u) - R32(position)) >> 8) * cosine;
-    value += (uint32)((sint32)(pz - R32(position + 8u)) >> 8) * sine;
+    value = (uint32)((sint32)((uint32)vehicle_position[((object - 0x80066D14u) / 952u)][0] - (uint32)position[0]) >> 8) * cosine;
+    value += (uint32)((sint32)(pz - (uint32)position[2]) >> 8) * sine;
     lever = collision_shift(value, 12u);
     approach = across + lever * collision_scale(angular);
     if ((sint32)approach < 0)
         return;
-    mass = R32(0x800BE968u);
-    owner = R8(object + 937u);
+    mass = WALL_COLLISION_MASS;
+    owner = vehicle_motion[(object - 0x80066D14u) / 952u].owner;
     value = collision_shift(mass, 8u);
     value = (value * 17u) << 8;
     value = 0u - collision_shift(value, 12u);
@@ -91,12 +91,12 @@ void game_80091A6C(uint32 object, uint32 position, uint32 angle, sint32 penetrat
             tangent = 0u;
     }
     value = tangent * cosine - normal_velocity * sine;
-    R32(object + 140u) = spin;
-    R32(object + 112u) = collision_shift(value, 12u);
-    R32(object + 120u) = collision_shift(normal_velocity * cosine + tangent * sine, 12u);
+    vehicle_angular_velocity[(object - 0x80066D14u) / 952u][1] = (sint32)(spin);
+    vehicle_velocity[((object - 0x80066D14u) / 952u)][0] = (sint32)(uint32)(collision_shift(value, 12u));
+    vehicle_velocity[((object - 0x80066D14u) / 952u)][2] = (sint32)(uint32)(collision_shift(normal_velocity * cosine + tangent * sine, 12u));
     if ((sint32)across > 1280)
     {
-        if ((sint32)R32(0x80064C14u) >= (sint32)owner)
+        if ((sint32)race_config.last_local_player >= (sint32)owner)
         {
             VECTOR local;
             local.vx = (wheel & 1u) ? -300 : 300;
@@ -125,7 +125,7 @@ void game_80091A6C(uint32 object, uint32 position, uint32 angle, sint32 penetrat
             if ((sint32)volume > 4096)
                 volume = 4096u;
             sound = (uint32)((sint32)randPSX() % 3 + 11);
-            sub_8001ED2C(sound, 0xFFFFFFFFu, volume, 4096, object + 100u, 0u);
+            audio_play_sound(sound, 0xFFFFFFFFu, volume, 4096, vehicle_position[((object - 0x80066D14u) / 952u)], NULL);
         }
     }
     value = along;
@@ -133,18 +133,18 @@ void game_80091A6C(uint32 object, uint32 position, uint32 angle, sint32 penetrat
         value = 0u - value;
     if ((sint32)value >= 12801 || (sint32)across >= 12801)
     {
-        uint32 current_owner = R8(object + 937u);
-        if ((sint32)R32(0x80064C14u) >= (sint32)current_owner)
+        uint32 current_owner = vehicle_motion[(object - 0x80066D14u) / 952u].owner;
+        if ((sint32)race_config.last_local_player >= (sint32)current_owner)
             game_8009082C(current_owner, 2048u);
     }
-    if (R8(object + 306u) != 0u && R8(object + 309u) == 0u)
+    if (vehicle_motion[(object - 0x80066D14u) / 952u].impact.tracking_spin != 0u && vehicle_motion[(object - 0x80066D14u) / 952u].impact.wall_scored == 0u)
     {
-        uint32 owner_index = R8(object + 307u);
-        R8(object + 309u) = 1u;
-        sub_8001532C(owner_index, 4u);
+        uint32 owner_index = vehicle_motion[(object - 0x80066D14u) / 952u].impact.opponent;
+        vehicle_motion[(object - 0x80066D14u) / 952u].impact.wall_scored = 1u;
+        race_score_event(owner_index, 4u);
     }
     if ((sint32)impulse < 0)
         impulse = 0u - impulse;
     if ((sint32)impulse > 0)
-        sub_80030110(owner, R8(0x800BE988u + wheel), (sint32)impulse >> 10);
+        vehicle_apply_damage(owner, R8(0x800BE988u + wheel), (sint32)impulse >> 10);
 }

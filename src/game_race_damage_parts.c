@@ -13,46 +13,49 @@ static sint32 parts_angle(sint32 damage, sint32 start)
     return parts_add(parts_add(scaled, -(product >> 31)), start);
 }
 
-static sint32 parts_damage(uint32 object, sint32 damage, uint32 enabled_address, uint32 start_address, uint32 started, uint32 completed, uint32 reset_offset, uint32 start_offset, uint32 angle_offset)
+static sint32 parts_damage(VEHICLE_DAMAGE *state, sint32 damage, uint32 side, uint32 started, uint32 completed)
 {
-    sint32 result = (sint16)r_u16(enabled_address), start, angle;
+    VEHICLE_PANEL *panel = &state->panels[side];
+    const CAR_PART_SPEC *spec = &car_part_specs[side];
+    sint32 result = spec->depth, start, angle;
     uint32 flags;
     if (!result)
         return result;
-    flags = r_u8(object + 378u);
+    flags = state->flags;
     result = (sint32)(flags & started);
     if (flags & completed)
         return result;
     if (!result)
     {
-        w_u8(object + 378u, (uint8)(flags | started));
-        start = r_u16(start_address);
-        w_u16(object + reset_offset, 0u);
-        w_u16(object + start_offset, (uint16)start);
+        state->flags = (uint8)(flags | started);
+        panel->velocity = 0;
+        panel->angle = spec->min_angle;
     }
     if (damage >= 1024)
     {
-        flags = r_u8(object + 378u);
-        w_u16(object + angle_offset, 682u);
+        flags = state->flags;
+        panel->limit = 682;
         result = (sint32)(flags | completed);
-        w_u8(object + 378u, (uint8)result);
+        state->flags = (uint8)result;
         return result;
     }
-    start = (sint16)r_u16(start_address);
+    start = spec->min_angle;
     /* Preserve the wrapped signed multiply-high division sequence */
-    angle = (sint16)r_u16(object + angle_offset);
+    angle = panel->limit;
     result = parts_angle(damage, start);
     if (angle < result)
-        w_u16(object + angle_offset, (uint16)result);
+        panel->limit = (sint16)result;
     return result;
 }
 
-sint32 sub_80033790(uint32 object, sint32 damage)
+sint32 damage_region_12_panel(VEHICLE_DAMAGE *state, sint32 damage)
 {
-    return parts_damage(object, damage, 0x80066C50u, 0x80066C54u, 4u, 8u, 336u, 328u, 332u);
+    FUNCTION_MARKER(0x80033790u, "SLUS_009.69");
+    return parts_damage(state, damage, 0u, 4u, 8u);
 }
 
-sint32 sub_80033854(uint32 object, sint32 damage)
+sint32 damage_region_11_panel(VEHICLE_DAMAGE *state, sint32 damage)
 {
-    return parts_damage(object, damage, 0x80066C42u, 0x80066C46u, 16u, 32u, 334u, 326u, 330u);
+    FUNCTION_MARKER(0x80033854u, "SLUS_009.69");
+    return parts_damage(state, damage, 1u, 16u, 32u);
 }

@@ -4,7 +4,7 @@
 #include <string.h>
 #define TEXT_GP 0x80064A10u
 
-static uint32 race_text_width(uint32 font, const unsigned char *text)
+static uint32 race_text_width(const FONT_METRIC *font, const unsigned char *text)
 {
     uint32 line = 0u, maximum = 0u;
     while (*text)
@@ -17,93 +17,108 @@ static uint32 race_text_width(uint32 font, const unsigned char *text)
             line = 0u;
         }
         else
-            line += r_u8(font + 16u + (uint8)(character - 32u)) + (character == 32u ? 0u : 1u);
+            line += ((const uint8 *)&race_fonts)[(uint32)(font - race_fonts.row) * sizeof(FONT_METRIC) + 16u + (uint8)(character - 32u)] + (character == 32u ? 0u : 1u);
     }
     if ((sint32)maximum < (sint32)line)
         maximum = line;
     return maximum;
 }
 
-uint32 sub_80020AB8(uint32 font, sint32 x, sint32 y, const char *text)
+uint32 race_text_draw(uint32 font, sint32 x, sint32 y, const char *text)
 {
-    uint32 descriptor = 0x80059DD8u + (font & 15u) * 144u, length, result, cursor = (uint32)x, index;
-    w_u32(TEXT_GP + 0x8C8u, descriptor);
+    FUNCTION_MARKER(0x80020AB8u, "SLUS_009.69");
+    const FONT_METRIC *descriptor = (font & 15u) < 7u ? race_fonts.row + (font & 15u) : NULL;
+    uint32 length;
+    uint32 result;
+    uint32 cursor = (uint32)x;
+    uint32 index;
+    if (!descriptor)
+        abort();
     length = (uint32)strlen(text);
     result = length;
-    if (font != r_u32(TEXT_GP + 0x368u))
+    if (font != race_font_cache.font)
     {
-        uint32 texture;
-        w_u32(TEXT_GP + 0x368u, font);
-        w_u32(TEXT_GP + 0x36Cu, r_u8(descriptor + 5u));
-        texture = r_u32(descriptor + 12u);
-        w_u32(TEXT_GP + 0x370u, r_u8(texture + 24u));
-        texture = r_u32(descriptor + 12u);
-        w_u32(TEXT_GP + 0x374u, r_u8(texture + 25u));
-        texture = r_u32(descriptor + 12u);
-        w_u32(TEXT_GP + 0x378u, r_u8(descriptor + 6u));
-        w_u32(TEXT_GP + 0x380u, r_u16(texture + 8u));
-        result = r_u16(r_u32(descriptor + 12u) + 10u);
-        w_u32(TEXT_GP + 0x384u, result);
-        w_u32(TEXT_GP + 0x37Cu, r_u8(descriptor + 4u));
+        const TEXTURE_RECORD *texture;
+        race_font_cache.font = font;
+        race_font_cache.height = descriptor->cell_h;
+        texture = race_fonts.textures[font & 15u];
+        race_font_cache.u = texture->u;
+        race_font_cache.v = texture->v;
+        race_font_cache.columns = descriptor->columns;
+        race_font_cache.tpage = texture->tpage;
+        result = texture->clut;
+        race_font_cache.clut = result;
+        race_font_cache.cell_width = descriptor->cell_w;
     }
     for (index = 0u; (sint32)index < (sint32)length; ++index)
     {
-        uint32 character = (uint8)text[index], glyph = (uint8)(character - 32u);
+        uint32 character = (uint8)text[index];
+        uint32 glyph = (uint8)(character - 32u);
         if (character == 13u || character == 125u)
         {
             uint32 width = race_text_width(descriptor, (const unsigned char *)text + index + 1u);
             uint32 even = (uint32)((sint32)(width + (width >> 31)) >> 1) << 1;
-            cursor = (character == 13u ? r_u32(TEXT_GP + 0x8D8u) : (uint32)x) - even;
+            cursor = (character == 13u ? race_font.tab_stop : (uint32)x) - even;
         }
         else if (character == 9u)
-            cursor = r_u32(TEXT_GP + 0x8D8u);
+            cursor = race_font.tab_stop;
         else if (character == 10u)
         {
             cursor = (uint32)x;
-            y = (sint32)((uint32)y + r_u8(r_u32(TEXT_GP + 0x8C8u) + 5u));
+            y = (sint32)((uint32)y + descriptor->cell_h);
         }
         else if (character == 32u)
-            cursor += r_u8(r_u32(TEXT_GP + 0x8C8u) + 16u + glyph);
+            cursor += ((const uint8 *)&race_fonts)[(uint32)(descriptor - race_fonts.row) * sizeof(FONT_METRIC) + 16u + glyph];
         else
         {
-            uint32 columns = r_u32(TEXT_GP + 0x378u), width, height, packet, u, v, head, old, lower;
+            uint32 columns = race_font_cache.columns;
+            uint32 width;
+            uint32 height;
+            uint8 *packet;
+            uint32 u;
+            uint32 v;
+            uint8 *head;
+            uint32 old;
+            uint32 lower;
             if (!columns)
                 abort();
-            width = r_u8(r_u32(TEXT_GP + 0x8C8u) + 16u + glyph);
-            height = r_u32(TEXT_GP + 0x36Cu);
-            packet = r_u32(TEXT_GP + 0x8CCu) + 40u * r_u32(TEXT_GP + 0x8D0u);
-            u = r_u32(TEXT_GP + 0x370u) + (glyph % columns) * r_u32(TEXT_GP + 0x37Cu);
-            v = r_u32(TEXT_GP + 0x374u) + (glyph / columns) * height;
-            w_u8(packet + 12u, (uint8)u);
-            w_u8(packet + 13u, (uint8)v);
-            w_u8(packet + 20u, (uint8)(u + width));
-            w_u8(packet + 21u, (uint8)v);
-            w_u8(packet + 28u, (uint8)u);
+            width = ((const uint8 *)&race_fonts)[(uint32)(descriptor - race_fonts.row) * sizeof(FONT_METRIC) + 16u + glyph];
+            height = race_font_cache.height;
+            if (race_font.index >= 1000u)
+                abort();
+            packet = race_font.packets + 40u * race_font.index;
+            u = race_font_cache.u + (glyph % columns) * race_font_cache.cell_width;
+            v = race_font_cache.v + (glyph / columns) * height;
+            xport_store_u8(packet + 12u, (uint8)u);
+            xport_store_u8(packet + 13u, (uint8)v);
+            xport_store_u8(packet + 20u, (uint8)(u + width));
+            xport_store_u8(packet + 21u, (uint8)v);
+            xport_store_u8(packet + 28u, (uint8)u);
             lower = (uint32)y + height;
-            w_u16(packet + 8u, (uint16)cursor);
-            w_u16(packet + 10u, (uint16)y);
-            w_u16(packet + 18u, (uint16)y);
-            w_u16(packet + 24u, (uint16)cursor);
-            w_u16(packet + 26u, (uint16)lower);
-            w_u16(packet + 34u, (uint16)lower);
-            w_u16(packet + 16u, (uint16)(cursor + width));
-            w_u16(packet + 32u, (uint16)(cursor + width));
-            w_u8(packet + 29u, (uint8)(v + height));
-            w_u8(packet + 36u, (uint8)(u + width));
-            w_u8(packet + 37u, (uint8)(v + height));
-            w_u16(packet + 22u, (uint16)r_u32(TEXT_GP + 0x380u));
-            w_u16(packet + 14u, (uint16)r_u32(TEXT_GP + 0x384u));
-            w_u8(packet + 4u, r_u8(0x80074580u));
-            w_u8(packet + 5u, r_u8(0x80074581u));
-            w_u8(packet + 6u, r_u8(0x80074582u));
-            head = r_u32(r_u32(0x80065118u) + 0x70u);
-            w_u32(packet, (r_u32(packet) & 0xFF000000u) | (r_u32(head) & 0xFFFFFFu));
-            head = r_u32(r_u32(0x80065118u) + 0x70u);
-            old = r_u32(head);
+            xport_store_le16(packet + 8u, (uint16)cursor);
+            xport_store_le16(packet + 10u, (uint16)y);
+            xport_store_le16(packet + 18u, (uint16)y);
+            xport_store_le16(packet + 24u, (uint16)cursor);
+            xport_store_le16(packet + 26u, (uint16)lower);
+            xport_store_le16(packet + 34u, (uint16)lower);
+            xport_store_le16(packet + 16u, (uint16)(cursor + width));
+            xport_store_le16(packet + 32u, (uint16)(cursor + width));
+            xport_store_u8(packet + 29u, (uint8)(v + height));
+            xport_store_u8(packet + 36u, (uint8)(u + width));
+            xport_store_u8(packet + 37u, (uint8)(v + height));
+            xport_store_le16(packet + 22u, (uint16)race_font_cache.tpage);
+            xport_store_le16(packet + 14u, (uint16)race_font_cache.clut);
+            xport_store_u8(packet + 4u, (uint8)(race_font.color[0] >> 0u));
+            xport_store_u8(packet + 5u, (uint8)(race_font.color[0] >> 8u));
+            xport_store_u8(packet + 6u, (uint8)(race_font.color[0] >> 16u));
+            head = (uint8 *)frame_state.current->ot;
+            xport_store_le32(packet, (xport_load_le32(packet) & 0xFF000000u) | (xport_load_le32(head) & 0xFFFFFFu));
+            head = (uint8 *)frame_state.current->ot;
+            old = xport_load_le32(head);
             cursor += 1u + width;
-            w_u32(TEXT_GP + 0x8D0u, r_u32(TEXT_GP + 0x8D0u) + 1u);
-            w_u32(TEXT_GP + 0x8D4u, r_u32(TEXT_GP + 0x8D4u) + 1u);
-            w_u32(head, (old & 0xFF000000u) | (packet & 0xFFFFFFu));
+            race_font.index = race_font.index + 1u;
+            race_font.used = race_font.used + 1u;
+            xport_store_le32(head, (old & 0xFF000000u) | gpu_packet_link((uintptr_t)packet));
         }
         result = index + 1u < length ? 1u : 0u;
     }

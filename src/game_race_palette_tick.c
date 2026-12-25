@@ -1,15 +1,16 @@
 #include "draft_signatures.h"
 
-uint32 sub_80017D38(void)
+uint32 vehicle_reset_visibility(void)
 {
-    uint32 count = r_u32(0x80065254u), index = 0u;
+    FUNCTION_MARKER(0x80017D38u, "SLUS_009.69");
+    uint32 count = race_config.vehicle_count, index = 0u;
     if ((sint32)count <= 0)
         return count;
     do
     {
-        w_u8(0x80066D69u + index * 952u, 0u);
+        vehicle_appearance[index].visible = 0u;
         ++index;
-        count = r_u32(0x80065254u);
+        count = race_config.vehicle_count;
     } while ((sint32)index < (sint32)count);
     return 0u;
 }
@@ -20,16 +21,6 @@ uint32 sub_80019F54(void)
     if (previous)
         w_u32(0x80064CB0u, previous - 1u);
     return previous - 1u;
-}
-
-uint32 sub_8001685C(uint32 state)
-{
-    uint32 record, value;
-    if (r_u32(0x800593A0u) == 1u)
-        return 1u;
-    record = r_u32(0x800653D4u) + (uint32)(sint32)(sint16)r_u16(state) * 24u;
-    value = r_u8(r_u32(0x800653A0u) + (uint32)r_u8(record + 1u) * 8u + r_u8(state + 8u));
-    return value < 32u ? value : 1u;
 }
 
 static sint32 palette_random_remainder(sint32 divisor)
@@ -122,13 +113,13 @@ void game_800BD104(void)
 
 void game_800BD4B8(void)
 {
-    sint32 speed = (sint32)r_u32(0x8006708Cu) >> 8;
+    sint32 speed = vehicle_motion[0].rear_speed >> 8;
     uint32 type;
     if (speed < 0)
         speed = -speed;
     if (speed < 100)
         return;
-    type = sub_8001685C(0x80066D6Cu);
+    type = track_surface_type((const TRACK_LOCATION *)&vehicle_track[0u]);
     if (type == 4u || type == 8u)
     {
         game_800BCDD8();

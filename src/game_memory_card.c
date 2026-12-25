@@ -7,11 +7,8 @@
 #define R16(a) (*(uint16 *)psx_addr((a), 2))
 #define R8(a) (*(uint8 *)psx_addr((a), 1))
 
-extern void pres_80093910(uint32 style);
-extern uint32 pres_80092F64(uint32 font, uint32 text);
-extern void pres_80093008(uint32 font, sint32 x, sint32 y, uint32 text);
-extern uint32 sub_800246B0(uint32 slot);
-extern uint32 sub_8002409C(uint32 load);
+extern void menu_font_set_color(uint32 style);
+extern void menu_text_draw(uint32 font, sint32 x, sint32 y, const char *text);
 
 static sint32 card_half(uint32 value)
 {
@@ -21,67 +18,71 @@ static sint32 card_half(uint32 value)
 static void card_style(uint32 style)
 {
     if (R32(0x80064E60))
-        sub_80021430(style);
+        race_font_set_color(style);
     else
-        pres_80093910(style);
+        menu_font_set_color(style);
 }
 
 static uint32 card_width(uint32 font, uint32 text)
 {
-    return R32(0x80064E60) ? sub_80020A14(5, text) : pres_80092F64(font & 255, text);
+    return R32(0x80064E60) ? race_text_measure(5, (const char *)psx_addr(text, 1u)) : menu_text_measure(font & 255, (const char *)psx_addr(text, 1u));
 }
 
 static void card_text(uint32 font, uint32 x, sint32 y, uint32 text)
 {
     if (R32(0x80064E60))
-        sub_80020AB8(5, (sint32)x, y, (const char *)psx_addr(text, 1));
+        race_text_draw(5, (sint32)x, y, (const char *)psx_addr(text, 1));
     else
-        pres_80093008(font & 255, (sint32)x, y, text);
+        menu_text_draw(font & 255, (sint32)x, y, (const char *)psx_addr(text, 1u));
 }
 
 static void card_center(uint32 table, sint32 y)
 {
-    uint32 width = card_width(0, R32(table + R32(0x80064B8C) * 4));
+    uint32 width = card_width(0, R32(table + game_settings.language * 4));
     uint32 x = (uint32)card_half(R32(0x80064E58) - width);
-    card_text(0, x, y, R32(table + R32(0x80064B8C) * 4));
+    card_text(0, x, y, R32(table + game_settings.language * 4));
 }
 
 uint32 sub_800218CC(void)
 {
-    uint32 width = card_width(0, R32(0x8005A380 + R32(0x80064B8C) * 4));
-    uint32 x, packet, descriptor, environment, table;
+    uint32 width = card_width(0, R32(0x8005A380 + game_settings.language * 4));
+    uint32 x;
+    uint32 packet;
+    const TEXTURE_RECORD *descriptor;
+    uint8 *ot_address;
+    uint8 *table;
     card_style(0);
     x = (uint32)card_half(R32(0x80064E58) - width);
-    card_text(0, x, 212, R32(0x8005A380 + R32(0x80064B8C) * 4));
+    card_text(0, x, 212, R32(0x8005A380 + game_settings.language * 4));
     if (R32(0x80064E60))
     {
         /* Original selects the resident style even before the route is reread */
-        sub_80021430(8);
+        race_font_set_color(8);
         x = (uint32)card_half(R32(0x80064E58) - width) + width + 4;
         card_text(0, x, 212, 0x80064E64);
     }
     else
     {
-        packet = 0x80074590 + R32(0x80065128) * 40;
-        descriptor = R32(0x800652F4);
+        packet = 0x80074590 + frame_state.buffer_index * 40;
+        descriptor = controls_icon_tex;
         x = (uint32)card_half(R32(0x80064E58) - width) + width;
         R16(packet + 8) = (uint16)(x + 6);
         R16(packet + 10) = 214;
         R16(packet + 18) = 214;
         R16(packet + 24) = (uint16)(x + 6);
-        R16(packet + 16) = (uint16)(x + R8(descriptor + 22) + 5);
-        R16(packet + 26) = (uint16)(R8(descriptor + 23) + 213);
-        R16(packet + 32) = (uint16)(x + R8(descriptor + 22) + 5);
-        environment = R32(0x80065118);
-        R16(packet + 34) = (uint16)(R8(descriptor + 23) + 213);
-        table = R32(environment + 112);
-        R32(packet) = (R32(packet) & 0xFF000000) | (R32(table) & 0xFFFFFF);
-        table = R32(environment + 112);
-        R32(table) = (R32(table) & 0xFF000000) | (packet & 0xFFFFFF);
+        R16(packet + 16) = (uint16)(x + descriptor->w + 5);
+        R16(packet + 26) = (uint16)(descriptor->h + 213);
+        R16(packet + 32) = (uint16)(x + descriptor->w + 5);
+        ot_address = (uint8 *)frame_state.current->ot;
+        R16(packet + 34) = (uint16)(descriptor->h + 213);
+        table = ot_address;
+        R32(packet) = (R32(packet) & 0xFF000000) | (xport_load_le32(table) & 0xFFFFFF);
+        table = ot_address;
+        xport_store_le32(table, (xport_load_le32(table) & 0xFF000000) | (packet & 0xFFFFFF));
     }
-    if (!(R16(0x80065524) & 0x4000))
+    if (!(pad_inputs[0].pressed & 0x4000))
         return 0;
-    R16(0x80065524) = 0;
+    pad_inputs[0].pressed = 0;
     return 1;
 }
 
@@ -96,30 +97,30 @@ uint32 sub_80021B24(uint32 font, uint32 initial_selection)
     card_style(0);
     if (!R8(0x80064E67))
         card_style(1);
-    width = card_width(font, R32(0x8005A200 + R32(0x80064B8C) * 4));
+    width = card_width(font, R32(0x8005A200 + game_settings.language * 4));
     origin = (uint32)card_half(R32(0x80064E58) - width) - (uint32)card_half(width);
-    card_text(font, origin - 4, 212, R32(0x8005A200 + R32(0x80064B8C) * 4));
+    card_text(font, origin - 4, 212, R32(0x8005A200 + game_settings.language * 4));
     card_style(0);
     if (R8(0x80064E67) == 1)
         card_style(1);
-    card_text(font, origin + width + 4, 212, R32(0x8005A214 + R32(0x80064B8C) * 4));
-    if (R16(0x80065524) & 0x80)
+    card_text(font, origin + width + 4, 212, R32(0x8005A214 + game_settings.language * 4));
+    if (pad_inputs[0].pressed & 0x80)
     {
         if (R8(0x80064E67))
             --R8(0x80064E67);
-        R16(0x80065524) = 0;
+        pad_inputs[0].pressed = 0;
     }
-    if (R16(0x80065524) & 0x20)
+    if (pad_inputs[0].pressed & 0x20)
     {
         if (!R8(0x80064E67))
             ++R8(0x80064E67);
-        R16(0x80065524) = 0;
+        pad_inputs[0].pressed = 0;
     }
-    if (!(R16(0x80065524) & 0x4000))
+    if (!(pad_inputs[0].pressed & 0x4000))
         return 0;
     selection = R8(0x80064E67);
     R8(0x80064E66) = 1;
-    R16(0x80065524) = 0;
+    pad_inputs[0].pressed = 0;
     return selection + 1;
 }
 
@@ -149,44 +150,6 @@ uint32 sub_80023BD4(uint32 slot)
         return 0;
     closePSX(descriptor);
     return 1;
-}
-
-uint32 sub_800247DC(uint32 slot)
-{
-    char title[24];
-    uint32 index, offset, words[4];
-    (void)slot;
-    memcpy(title, psx_addr(0x80011074, 17), 17);
-    memset(psx_addr(0x80076838, 0x2000), 0, 0x2000);
-    R8(0x80076838) = 'S';
-    R8(0x80076839) = 'C';
-    R8(0x8007683A) = 0x11;
-    R8(0x8007683B) = 1;
-    for (index = 0; (sint32)index < (sint32)strlen(title); ++index)
-    {
-        R8(0x8007683C + index * 2) = title[index] == ' ' ? 0x81 : 0x82;
-        R8(0x8007683D + index * 2) = title[index] == ' ' ? 0x40 : (uint8)(title[index] + 31);
-    }
-    for (offset = 0; offset < 32; offset += 16)
-    {
-        for (index = 0; index < 4; ++index)
-            words[index] = R32(0x8005A45C + offset + index * 4);
-        for (index = 0; index < 4; ++index)
-            R32(0x80076898 + offset + index * 4) = words[index];
-    }
-    for (offset = 0; offset < 128; offset += 16)
-    {
-        for (index = 0; index < 4; ++index)
-            words[index] = R32(0x8005A488 + offset + index * 4);
-        for (index = 0; index < 4; ++index)
-            R32(0x800768B8 + offset + index * 4) = words[index];
-    }
-    R32(0x80065320) = 0;
-    R32(0x8006531C) = 0x80076A3C;
-    sub_8002409C(0);
-    for (index = 0; index < 7676; ++index)
-        R32(0x80076A38) += R8(0x80076A3C + index);
-    return xport_save(psx_addr(0x80076838, 0x2000), 0x2000) == 1;
 }
 
 static uint32 card_format_pending(uint32 channel)
@@ -274,7 +237,7 @@ uint32 sub_80021DB8(void)
             R32(0x80064BD8) = 0;
             break;
         case 10:
-            R32(0x80064E68) = sub_800246B0(R32(0x80064E74)) == 1 ? 11 : 33;
+            R32(0x80064E68) = save_load() == 1 ? 11 : 33;
             break;
         case 11:
             card_style(2);
@@ -304,7 +267,7 @@ uint32 sub_80021DB8(void)
             break;
         case 17:
             if (sub_80023F78(R32(0x80064E74)) || sub_80023BD4(R32(0x80064E74)))
-                R32(0x80064E68) = sub_800247DC(R32(0x80064E74)) == 1 ? 18 : 32;
+                R32(0x80064E68) = save_write() == 1 ? 18 : 32;
             else
                 R32(0x80064E68) = 31;
             break;

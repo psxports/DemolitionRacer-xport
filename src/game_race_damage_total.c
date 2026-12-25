@@ -4,56 +4,54 @@
 #include <string.h>
 
 extern void sub_8001E500(uint32 channel);
-extern uint32 sub_8001ED2C(uint32 sound, uint32 voice, uint32 volume, sint32 frequency, uint32 position, uint32 velocity);
-extern void sub_80030470(uint32 player, uint32 object, uint32 region, sint32 region_damage);
-extern void game_800AF468(uint32 object, uint32 force);
-extern uint32 game_800A8848(uint32 template_address, const VECTOR *position, const SVECTOR *rotation, const SVECTOR *scale, uint32 flags);
 
-static void game_800AE8FC(uint32 player)
+VEHICLE_DESTRUCTION vehicle_destruction;
+
+static void vehicle_start_destruction(uint32 player)
 {
-    uint32 object = 0x80066D14u + player * 952u;
-    uint32 model = 0x800BF618u + r_u32(0x80065210u) * 40u;
+    FUNCTION_MARKER(0x800AE8FCu, "GAME.BIN");
+    const SVECTOR *origin = &vehicle_effect_mounts[race_config.primary_vehicle].fire[0];
     VECTOR position = {0, 0, 0, 0};
-    SVECTOR rotation = {0, 210, 0, 0}, scale;
-    rotation.vx = (sint16)((sint32)r_u32(object + 112u) >> 4);
-    rotation.vz = (sint16)((sint32)r_u32(object + 120u) >> 4);
-    memcpy(&scale, psx_addr(0x8008BB80u, 8u), 8u);
-    position.vx = (sint32)((r_u32(object + 168u) + (uint32)(sint32)(sint16)r_u16(model)) << 8);
-    position.vy = (sint32)((r_u32(object + 172u) + (uint32)(sint32)(sint16)r_u16(model + 2u)) << 8);
-    position.vz = (sint32)((r_u32(object + 176u) + (uint32)(sint32)(sint16)r_u16(model + 4u)) << 8);
-    w_u32(object + 116u, r_u32(object + 116u) + 36000u);
-    w_u32(object + 136u, r_u32(object + 136u) - 25000u);
-    game_800AF468(object, 1u);
-    game_800A8848(0x800BF498u, &position, &rotation, &scale, 24u);
+    SVECTOR rotation = {0, 210, 0, 0}, scale = {0};
+    rotation.vx = (sint16)((sint32)(uint32)vehicle_velocity[player][0] >> 4);
+    rotation.vz = (sint16)((sint32)(uint32)vehicle_velocity[player][2] >> 4);
+    position.vx = (sint32)(((uint32)vehicle_orientation[player].transform.t[0] + (uint32)(sint32)origin->vx) << 8);
+    position.vy = (sint32)(((uint32)vehicle_orientation[player].transform.t[1] + (uint32)(sint32)origin->vy) << 8);
+    position.vz = (sint32)(((uint32)vehicle_orientation[player].transform.t[2] + (uint32)(sint32)origin->vz) << 8);
+    vehicle_velocity[player][1] = (sint32)(uint32)((uint32)vehicle_velocity[player][1] + 36000u);
+    vehicle_angular_velocity[player][0] = (sint32)((uint32)vehicle_angular_velocity[player][0] - 25000u);
+    vehicle_emit_debris(player, 1u);
+    effect_spawn_sprite(race_effects.frames.explosion, &position, &rotation, &scale, 24u);
     rotation.vy = (sint16)((uint16)rotation.vy + 500u);
-    game_800A8848(0x800BF598u, &position, &rotation, &scale, 24u);
-    w_u8(0x800C6BC0u + player, 1u);
-    w_u32(0x800C6AFCu + player * 4u, r_u32(0x80064A30u) + (r_u32(0x80064C14u) ? 3u : 7u));
+    effect_spawn_sprite(race_effects.frames.blast_smoke, &position, &rotation, &scale, 24u);
+    race_effects.damage_stage[player] = 1;
+    race_effects.damage_deadline[player] = race_clock.tick + (race_config.last_local_player ? 3u : 7u);
 }
 
-uint32 sub_800302F8(uint32 player, uint32 object)
+uint32 vehicle_destroy(uint32 player, uint32 object)
 {
-    uint32 previous = r_u8(object + 949u), count = r_u8(0x800653F8u), limit, threshold, flags, i, result;
-    threshold = r_u16(object + 322u);
-    w_u8(object + 949u, (uint8)(previous * 2u));
-    limit = r_u32(0x800BEEA4u);
-    flags = r_u8(object + 378u);
-    w_u16(object + 320u, (uint16)threshold);
-    w_u8(object + 378u, (uint8)(flags | 1u));
-    w_u16(object + 910u, (uint16)limit);
-    sub_8001ED2C(18u, 0xFFFFFFFFu, 6144u, (sint32)((uint32)randPSX() & 255u) + 3996, object + 100u, 0u);
-    game_800AE8FC(player);
+    FUNCTION_MARKER(0x800302F8u, "SLUS_009.69");
+    uint32 previous = vehicle_motion[(object - 0x80066D14u) / 952u].mass, count = vehicle_destruction.count, limit, threshold, flags, i, result;
+    threshold = (uint16)vehicle_damage[(object - 0x80066D14u) / 952u].limit;
+    vehicle_motion[(object - 0x80066D14u) / 952u].mass = (uint8)(previous * 2u);
+    limit = race_clock.elapsed;
+    flags = vehicle_damage[(object - 0x80066D14u) / 952u].flags;
+    vehicle_damage[(object - 0x80066D14u) / 952u].total = (sint16)threshold;
+    vehicle_damage[(object - 0x80066D14u) / 952u].flags = (uint8)(flags | 1u);
+    race_flow.standings[(object - 0x80066D14u) / 952u].finish_ticks = (uint16)limit;
+    audio_play_sound(18u, 0xFFFFFFFFu, 6144u, (sint32)((uint32)randPSX() & 255u) + 3996, vehicle_position[((object - 0x80066D14u) / 952u)], NULL);
+    vehicle_start_destruction(player);
     for (i = 0; i < 13u; ++i)
     {
-        w_u16(object + 338u + i * 2u, 1024u);
-        sub_80030470(player, object, i, 1024);
+        vehicle_damage[(object - 0x80066D14u) / 952u].region[i] = 1024;
+        vehicle_update_damage_region(player, object, i, 1024);
     }
     result = 0xFFFFFFFFu;
-    if ((sint32)r_u32(0x80064C14u) < (sint32)player && (sint8)r_u8(0x800653FCu) == -1)
+    if ((sint32)race_config.last_local_player < (sint32)player && vehicle_destruction.sound_player == -1)
     {
         uint32 divisor;
-        result = sub_8001B884(player);
-        divisor = (uint32)((sint32)(r_u32(0x80065254u) - count) >> 1);
+        result = vehicle_random(player);
+        divisor = (uint32)((sint32)(race_config.vehicle_count - count) >> 1);
         if (!divisor)
         {
             draft_agent1_missing_diagnostic("MIPS BREAK 7 in 800302F8\n");
@@ -62,13 +60,14 @@ uint32 sub_800302F8(uint32 player, uint32 object)
         if (result % divisor == 0u)
         {
             uint32 channel;
-            w_u8(0x800653FCu, (uint8)player);
-            channel = sub_8001ED2C(33u, 0xFFFFFFFFu, 4096u, 4096, object + 100u, 0u);
-            sub_8001E500(channel);
+            vehicle_destruction.sound_player = (sint8)player;
+            channel = audio_play_sound(33u, 0xFFFFFFFFu, 4096u, 4096, vehicle_position[((object - 0x80066D14u) / 952u)], NULL);
+            if (channel != 0xFFFFFFFFu)
+                sub_8001E500(channel);
             /* The seven-word original 1E500 sets its result to one */
             result = 1u;
         }
     }
-    w_u8(0x800653F8u, (uint8)(count + 1u));
+    vehicle_destruction.count = (uint8)(count + 1u);
     return result;
 }

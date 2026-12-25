@@ -1,21 +1,22 @@
 #include "draft_signatures.h"
 
-void game_80093F94(uint32 object)
+void vehicle_update_spin_score(uint32 slot)
 {
-    uint32 missing = ~(uint32)r_u8(object + 942u);
-    sint32 delta = (sint32)(r_u32(object + 128u) - r_u32(object + 292u)) >> 8;
-    uint32 torque_x = r_u32(object + 896u), torque_z = r_u32(object + 900u);
+    VEHICLE_IMPACT *impact = &vehicle_motion[slot].impact;
+    uint32 missing = ~(uint32)vehicle_ground[slot].airborne_mask;
+    sint32 delta = (sint32)((uint32)vehicle_angles[slot][1] - (uint32)impact->yaw) >> 8;
+    uint32 torque_x = (uint32)vehicle_motion[slot].rear_grip_loss, torque_z = (uint32)vehicle_motion[slot].front_grip_loss;
     sint32 category;
     if ((missing & 5u) != 0u && (missing & 10u) != 0u && ((torque_z + 1000u) < 2001u || (torque_x + 1000u) < 2001u))
     {
-        uint32 previous = r_u32(object + 272u);
+        uint32 previous = impact->spin_category;
         if (previous != 0u)
         {
             if ((sint32)previous >= 5)
                 previous -= 4u;
-            (void)sub_8001532C(r_u8(object + 307u), previous - 1u);
+            (void)race_score_event(impact->opponent, previous - 1u);
         }
-        w_u8(object + 306u, 0u);
+        impact->tracking_spin = 0u;
         return;
     }
     if (delta > 1024)
@@ -34,5 +35,5 @@ void game_80093F94(uint32 object)
     }
     else
         category = 0;
-    w_u32(object + 272u, (uint32)category);
+    impact->spin_category = (uint32)category;
 }

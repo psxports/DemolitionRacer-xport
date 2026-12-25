@@ -97,7 +97,29 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="..\..\game_main.c" />
+    <ClCompile Include="..\..\game_menu_flow.c" />
+    <ClCompile Include="..\..\game_menu_grid.c" />
     <ClCompile Include="..\..\game_data.c" />
+    <ClCompile Include="..\..\game_textures.c" />
+    <ClCompile Include="..\..\game_settings.c" />
+    <ClCompile Include="..\..\game_music.c" />
+    <ClCompile Include="..\..\game_race_config.c" />
+    <ClCompile Include="..\..\game_race_flow.c" />
+    <ClCompile Include="..\..\game_cheats.c" />
+    <ClCompile Include="..\..\game_replay.c" />
+    <ClCompile Include="..\..\game_frame.c" />
+    <ClCompile Include="..\..\game_packets.c" />
+    <ClCompile Include="..\..\game_font_packets.c" />
+    <ClCompile Include="..\..\game_font_metrics.c" />
+    <ClCompile Include="..\..\game_menu_wave.c" />
+    <ClCompile Include="..\..\game_geometry.c" />
+    <ClCompile Include="..\..\game_selection.c" />
+    <ClCompile Include="..\..\game_vehicle_paint.c" />
+    <ClCompile Include="..\..\game_player_names.c" />
+    <ClCompile Include="..\..\game_controller.c" />
+    <ClCompile Include="..\..\game_input.c" />
+    <ClCompile Include="..\..\game_race_input.c" />
+    <ClCompile Include="..\..\game_save.c" />
     <ClCompile Include="..\..\..\..\xport\src\psx.c" />
     <ClCompile Include="..\..\..\..\xport\src\vid_ogl.c" />
     <ClCompile Include="..\..\..\..\xport\src\psx_gpu.c" />
@@ -233,11 +255,13 @@
     <ClCompile Include="..\..\game_missing.c" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\..\game_pres_init.c" />
+    <ClCompile Include="..\..\game_records.c" />
+    <ClCompile Include="..\..\game_league.c" />
+    <ClCompile Include="..\..\game_unlocks.c" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\..\game_pres_main.c" />
-    <ClCompile Include="..\..\game_pres_support.c" />
+    <ClCompile Include="..\..\game_menu_objects.c" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\..\game_pres_menu.c" />
@@ -306,6 +330,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\..\game_race_camera.c" />
+    <ClCompile Include="..\..\game_race_fade.c" />
     <ClCompile Include="..\..\game_race_physics.c" />
     <ClCompile Include="..\..\game_race_motion_angles.c" />
     <ClCompile Include="..\..\game_race_hud.c" />
@@ -325,6 +350,7 @@
     <ClCompile Include="..\..\game_race_car_draw.c" />
     <ClCompile Include="..\..\game_race_car_lighting.c" />
     <ClCompile Include="..\..\game_race_finish.c" />
+    <ClCompile Include="..\..\game_finish_skull.c" />
     <ClCompile Include="..\..\game_race_pause.c" />
     <ClCompile Include="..\..\game_race_pause_menu.c" />
     <ClCompile Include="..\..\game_race_pause_audio.c" />

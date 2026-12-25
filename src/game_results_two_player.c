@@ -13,7 +13,7 @@ static sint32 results_two_half(uint32 value)
 
 static const char *results_two_label(uint32 labels[10][5], uint32 index)
 {
-    return (const char *)psx_addr(labels[index][R32(0x80064B8C)], 1);
+    return (const char *)psx_addr(labels[index][game_settings.language], 1);
 }
 
 static void results_two_center(const char *text, sint32 y)
@@ -22,26 +22,23 @@ static void results_two_center(const char *text, sint32 y)
     /* Native text adapter for the complete 80020A14 glyph lookup */
     while (text[index])
     {
-        width += R8(0x80059DD8 + 5 * 144 + (uint8)((uint8)text[index] - 32) + 16);
+        width += ((const uint8 *)&race_fonts)[5u * sizeof(FONT_METRIC) + (uint8)((uint8)text[index] - 32) + 16u];
         ++index;
     }
     width += index;
-    sub_80020AB8(5, results_two_half(320 - width), y, text);
+    race_text_draw(5, results_two_half(320 - width), y, text);
 }
 
-static uint32 results_two_score(uint32 player)
+static uint32 results_two_score(uint32 vehicle)
 {
-    uint32 points = (uint32)(sint32)(sint16)R16(player + 0x6E98);
-    sint32 bonus = (sint16)R16(player + 0x6E9A);
-    if (bonus > 0)
-        points += (uint32)bonus;
-    return points * R32(0x8005A740 + (uint32)R8(player + 0x70C4) * 4);
+    uint32 points = race_result_points(vehicle);
+    return points * R32(0x8005A740 + (uint32)race_flow.standings[vehicle].rank * 4);
 }
 
 static void results_two_time(char *text, size_t capacity, const char *player, const char *label, uint32 ticks)
 {
     uint32 numerator = ticks * 100;
-    sint32 divisor = results_two_half(R32(0x80065124));
+    sint32 divisor = results_two_half(frame_state.nominal_rate);
     sint32 time;
     if (!divisor)
         xport_mips_break(7);
@@ -55,36 +52,36 @@ static void results_two_time(char *text, size_t capacity, const char *player, co
 uint32 sub_800272F0(void)
 {
     static const uint32 tables[10] = {0x800113C8, 0x80011418, 0x80011498, 0x80011518, 0x8001152C, 0x800111C8, 0x800115C4, 0x8001166C, 0x800116F0, 0x80011774};
-    uint32 labels[10][5], prompt[5], index, language, first = 0, second = 0, value, width, text_address;
+    uint32 labels[10][5], prompt[5], index, language, first = 0, second = 0, width, text_address;
     sint32 count;
     char text[64];
     for (index = 0; index < 10; ++index)
         for (language = 0; language < 5; ++language)
             labels[index][language] = R32(tables[index] + language * 4);
-    switch (R32(0x80059738))
+    switch (game_selection.mode)
     {
         case 1:
         case 2:
-            sub_80021430(2);
-            if (R8(0x80066E8E) & 1)
+            race_font_set_color(2);
+            if (vehicle_damage[0].flags & 1)
             {
                 first = 0x07FFFFFF;
                 snprintf(text, sizeof(text), "%s : %s", results_two_label(labels, 0), (const char *)psx_addr(0x8006500C, 1));
             }
             else
             {
-                first = R16(0x800670A2);
+                first = race_flow.standings[0].finish_ticks;
                 results_two_time(text, sizeof(text), results_two_label(labels, 0), results_two_label(labels, 5), first);
             }
             results_two_center(text, 64);
-            if (R8(0x80067246) & 1)
+            if (vehicle_damage[1].flags & 1)
             {
                 second = 0x07FFFFFF;
                 snprintf(text, sizeof(text), "%s : %s", results_two_label(labels, 1), (const char *)psx_addr(0x8006500C, 1));
             }
             else
             {
-                second = R16(0x8006745A);
+                second = race_flow.standings[1].finish_ticks;
                 results_two_time(text, sizeof(text), results_two_label(labels, 1), results_two_label(labels, 5), second);
             }
             results_two_center(text, 96);
@@ -92,7 +89,7 @@ uint32 sub_800272F0(void)
             results_two_center(text, 128);
             break;
         case 3:
-            sub_80021430(2);
+            race_font_set_color(2);
             snprintf(text, sizeof(text), "%s %s : %d", results_two_label(labels, 0), results_two_label(labels, 4), (sint32)R32(0x80064EC8));
             results_two_center(text, 64);
             snprintf(text, sizeof(text), "%s %s : %d", results_two_label(labels, 1), results_two_label(labels, 4), (sint32)R32(0x80064ECC));
@@ -101,9 +98,9 @@ uint32 sub_800272F0(void)
             results_two_center(text, 128);
             break;
         case 4:
-            sub_80021430(2);
-            first = R16(0x800670A2);
-            second = R16(0x8006745A);
+            race_font_set_color(2);
+            first = race_flow.standings[0].finish_ticks;
+            second = race_flow.standings[1].finish_ticks;
             results_two_time(text, sizeof(text), results_two_label(labels, 0), results_two_label(labels, 5), first);
             results_two_center(text, 64);
             results_two_time(text, sizeof(text), results_two_label(labels, 1), results_two_label(labels, 5), second);
@@ -114,18 +111,16 @@ uint32 sub_800272F0(void)
         case 5:
             for (index = 0; index < 2; ++index)
             {
-                value = 0x80060000 + index * 952;
-                if (!(R8(value + 0x6E8E) & 1))
-                    first += results_two_score(value);
+                if (!(vehicle_damage[index].flags & 1))
+                    first += results_two_score(index);
             }
-            count = (sint32)R32(0x80065254);
+            count = (sint32)race_config.vehicle_count;
             for (index = 2; (sint32)index < count; ++index)
             {
-                value = 0x80060000 + index * 952;
-                if (!(R8(value + 0x6E8E) & 1))
-                    second += results_two_score(value);
+                if (!(vehicle_damage[index].flags & 1))
+                    second += results_two_score(index);
             }
-            sub_80021430(2);
+            race_font_set_color(2);
             snprintf(text, sizeof(text), "%s: %d", results_two_label(labels, 6), (sint32)first);
             results_two_center(text, 64);
             snprintf(text, sizeof(text), "%s: %d", results_two_label(labels, 7), (sint32)second);
@@ -134,20 +129,20 @@ uint32 sub_800272F0(void)
             results_two_center(text, 128);
             break;
         case 6:
-            sub_80021430(2);
-            if (R8(0x80066E8E) & 1)
+            race_font_set_color(2);
+            if (vehicle_damage[0].flags & 1)
                 snprintf(text, sizeof(text), "%s %s : %s", results_two_label(labels, 0), results_two_label(labels, 4), (const char *)psx_addr(0x8006500C, 1));
             else
             {
-                first = results_two_score(0x80060000);
+                first = results_two_score(0u);
                 snprintf(text, sizeof(text), "%s %s : %d", results_two_label(labels, 0), results_two_label(labels, 4), (sint32)first);
             }
             results_two_center(text, 64);
-            if (R8(0x80067246) & 1)
+            if (vehicle_damage[1].flags & 1)
                 snprintf(text, sizeof(text), "%s %s : %s", results_two_label(labels, 1), results_two_label(labels, 4), (const char *)psx_addr(0x8006500C, 1));
             else
             {
-                second = results_two_score(0x800603B8);
+                second = results_two_score(1u);
                 snprintf(text, sizeof(text), "%s %s : %d", results_two_label(labels, 1), results_two_label(labels, 4), (sint32)second);
             }
             results_two_center(text, 96);
@@ -157,11 +152,11 @@ uint32 sub_800272F0(void)
     }
     for (language = 0; language < 5; ++language)
         prompt[language] = R32(0x80011120 + language * 4);
-    sub_80021430(0);
-    width = sub_80020A14(5, prompt[R32(0x80064B8C)]);
-    text_address = prompt[R32(0x80064B8C)];
-    sub_80020AB8(5, results_two_half(320 - width), 200, (const char *)psx_addr(text_address, 1));
-    sub_80021430(8);
-    sub_80020AB8(5, (sint32)((uint32)results_two_half(320 - width) + width + 4), 200, (const char *)psx_addr(0x80064F00, 1));
-    return (R16(0x80065524) & 0x4000) != 0;
+    race_font_set_color(0);
+    width = race_text_measure(5, (const char *)psx_addr(prompt[game_settings.language], 1u));
+    text_address = prompt[game_settings.language];
+    race_text_draw(5, results_two_half(320 - width), 200, (const char *)psx_addr(text_address, 1));
+    race_font_set_color(8);
+    race_text_draw(5, (sint32)((uint32)results_two_half(320 - width) + width + 4), 200, (const char *)psx_addr(0x80064F00, 1));
+    return (pad_inputs[0].pressed & 0x4000) != 0;
 }

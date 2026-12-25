@@ -3,9 +3,7 @@
 #include <stdlib.h>
 #include <limits.h>
 #include <string.h>
-extern void dr_race_normalize_vector(VECTOR *, VECTOR *);
 extern uint32 sub_8003B674(uint32);
-extern uint32 sub_8001ED2C(uint32, uint32, uint32, sint32, uint32, uint32);
 extern uint32 sub_80043450(uint32, uint32);
 extern sint32 draft_agent3_missing_800437EC(uint32);
 extern sint32 draft_agent3_missing_8004388C(uint32);
@@ -50,14 +48,14 @@ static sint32 rec_product(sint32 a, sint32 b)
     return (sint32)(((sint64)a * b + 0x40000000) >> 30);
 }
 
-static void rec_transform(uint32 matrix, const VECTOR *input, VECTOR *output)
+static void rec_transform(const uint32 matrix[9], const VECTOR *input, VECTOR *output)
 {
     uint32 row;
     for (row = 0; row < 3; ++row)
     {
-        sint32 x = rec_product(r_s32(matrix + row * 12), input->vx);
-        sint32 y = rec_product(r_s32(matrix + row * 12 + 4), input->vy);
-        sint32 z = rec_product(r_s32(matrix + row * 12 + 8), input->vz);
+        sint32 x = rec_product((sint32)matrix[row * 3u + 0u], input->vx);
+        sint32 y = rec_product((sint32)matrix[row * 3u + 1u], input->vy);
+        sint32 z = rec_product((sint32)matrix[row * 3u + 2u], input->vz);
         ((sint32 *)output)[row] = rec_add(rec_add(x, y), z);
     }
 }
@@ -192,23 +190,23 @@ static void rec_orientation(uint32 object)
     sint32 heading, cosine, sine, pitch, roll, dx, dz;
     sint16 normal_x, normal_y, normal_z;
     uint32 wrapped_x, wrapped_z, quadrants;
-    if (r_s16(object + 906) < 3)
+    if ((sint16)vehicle_motion[(object - 0x80066D14u) / 952u].recovery_ticks < 3)
         return;
-    heading = r_s16(object + 42);
+    heading = vehicle_orientation[(object - 0x80066D14u) / 952u].euler[1];
     cosine = draft_agent3_missing_800437EC((uint32)heading);
     sine = draft_agent3_missing_8004388C((uint32)heading);
-    normal_x = (sint16)rec_shift(rec_sub(rec_mul(r_s16(object + 752), cosine), rec_mul(r_s16(object + 756), sine)), 12);
-    normal_y = r_s16(object + 754);
-    normal_z = (sint16)rec_shift(rec_add(rec_mul(r_s16(object + 752), sine), rec_mul(r_s16(object + 756), cosine)), 12);
+    normal_x = (sint16)rec_shift(rec_sub(rec_mul(vehicle_ground[(object - 0x80066D14u) / 952u].normal[0], cosine), rec_mul(vehicle_ground[(object - 0x80066D14u) / 952u].normal[2], sine)), 12);
+    normal_y = vehicle_ground[(object - 0x80066D14u) / 952u].normal[1];
+    normal_z = (sint16)rec_shift(rec_add(rec_mul(vehicle_ground[(object - 0x80066D14u) / 952u].normal[0], sine), rec_mul(vehicle_ground[(object - 0x80066D14u) / 952u].normal[2], cosine)), 12);
     pitch = (sint32)sub_80043450((uint32)rec_neg(normal_z), (uint32)rec_neg(normal_y));
     roll = (sint32)sub_80043450((uint32)(sint32)normal_x, sub_8003B674((uint32)rec_add(rec_mul(normal_y, normal_y), rec_mul(normal_z, normal_z))));
-    wrapped_x = (uint32)rec_add(rec_sub(pitch, r_s16(object + 40)), 512);
-    wrapped_z = (uint32)rec_add(rec_sub(roll, r_s16(object + 44)), 512);
+    wrapped_x = (uint32)rec_add(rec_sub(pitch, vehicle_orientation[(object - 0x80066D14u) / 952u].euler[0]), 512);
+    wrapped_z = (uint32)rec_add(rec_sub(roll, vehicle_orientation[(object - 0x80066D14u) / 952u].euler[2]), 512);
     dx = (sint32)(wrapped_x & 1023) - 512;
     dz = (sint32)(wrapped_z & 1023) - 512;
     if ((dx < 0 ? rec_neg(dx) : dx) >= 24 || (dz < 0 ? rec_neg(dz) : dz) >= 24)
         return;
-    if ((((r_u32(object + 136) + 2048) & 4095) - 2017) >= 63 || (((r_u32(object + 144) + 2048) & 4095) - 2017) >= 63)
+    if (((((uint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][0] + 2048) & 4095) - 2017) >= 63 || ((((uint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][2] + 2048) & 4095) - 2017) >= 63)
         return;
     quadrants = ((wrapped_x & 0xC00) >> 10) | ((wrapped_z & 0xC00) >> 8);
     if (quadrants == 0 || quadrants == 10)
@@ -227,13 +225,13 @@ void game_800964B0(uint32 object, uint32 contact_mask)
     contact.vz = 0;
     for (index = 0u; index < 8u; ++index)
     {
-        uint32 sample = object + 480u + index * 12u;
+        const sint32 *sample = vehicle_ground[(object - 0x80066D14u) / 952u].body_point[index];
         if (!(contact_mask & (1u << index)))
             continue;
-        contact.vx = rec_add(contact.vx, rec_sub(r_s32(sample), r_s32(object + 100u)) >> 4);
-        contact.vy = rec_add(contact.vy, rec_sub(r_s32(sample + 4u), r_s32(object + 104u)) >> 4);
-        contact.vz = rec_add(contact.vz, rec_sub(r_s32(sample + 8u), r_s32(object + 108u)) >> 4);
-        difference = rec_sub(r_s32(0x800C08D8u + index * 4u), r_s32(sample + 4u));
+        contact.vx = rec_add(contact.vx, rec_sub(sample[0], vehicle_position[((object - 0x80066D14u) / 952u)][0]) >> 4);
+        contact.vy = rec_add(contact.vy, rec_sub(sample[1], vehicle_position[((object - 0x80066D14u) / 952u)][1]) >> 4);
+        contact.vz = rec_add(contact.vz, rec_sub(sample[2], vehicle_position[((object - 0x80066D14u) / 952u)][2]) >> 4);
+        difference = rec_sub(track_samples.height[index], sample[1]);
         if (height < difference)
             height = difference;
         ++count;
@@ -241,18 +239,18 @@ void game_800964B0(uint32 object, uint32 contact_mask)
     contact.vx = rec_div(contact.vx, count);
     contact.vy = rec_div(contact.vy, count);
     contact.vz = rec_div(contact.vz, count);
-    rec_transform(object + 216u, &contact, &relative);
-    relative.vx = rec_add(relative.vx, rec_sub(r_s32(object + 112u) >> 4, contact.vx));
-    relative.vy = rec_add(relative.vy, rec_sub(r_s32(object + 116u) >> 4, contact.vy));
-    relative.vz = rec_add(relative.vz, rec_sub(r_s32(object + 120u) >> 4, contact.vz));
+    rec_transform(vehicle_orientation[(object - 0x80066D14u) / 952u].delta_q30, &contact, &relative);
+    relative.vx = rec_add(relative.vx, rec_sub(vehicle_velocity[((object - 0x80066D14u) / 952u)][0] >> 4, contact.vx));
+    relative.vy = rec_add(relative.vy, rec_sub(vehicle_velocity[((object - 0x80066D14u) / 952u)][1] >> 4, contact.vy));
+    relative.vz = rec_add(relative.vz, rec_sub(vehicle_velocity[((object - 0x80066D14u) / 952u)][2] >> 4, contact.vz));
     length = (sint32)sub_8003B674((uint32)rec_add(rec_mul(contact.vx, contact.vx), rec_mul(contact.vz, contact.vz)));
-    normal_speed = rec_neg(rec_add(rec_add(rec_mul(r_s16(object + 752u), relative.vx), rec_mul(r_s16(object + 754u), relative.vy)), rec_mul(r_s16(object + 756u), relative.vz))) >> 12;
+    normal_speed = rec_neg(rec_add(rec_add(rec_mul(vehicle_ground[(object - 0x80066D14u) / 952u].normal[0], relative.vx), rec_mul(vehicle_ground[(object - 0x80066D14u) / 952u].normal[1], relative.vy)), rec_mul(vehicle_ground[(object - 0x80066D14u) / 952u].normal[2], relative.vz))) >> 12;
     if (normal_speed < 0)
     {
         if (normal_speed < -4000)
         {
-            sub_8001ED2C((randPSX() & 1u) + 19u, ~0u, 1024u, 4096, object + 100u, 0u);
-            game_8009082C(r_u8(object + 937u), 1024u);
+            audio_play_sound((randPSX() & 1u) + 19u, ~0u, 1024u, 4096, vehicle_position[((object - 0x80066D14u) / 952u)], NULL);
+            game_8009082C(vehicle_motion[(object - 0x80066D14u) / 952u].owner, 1024u);
         }
         if (length > 128)
         {
@@ -285,12 +283,12 @@ void game_800964B0(uint32 object, uint32 contact_mask)
             basis[2] = (uint32)rec_neg(along_x);
             basis[6] = (uint32)along_x;
             rec_compose(temporary, basis, rotation);
-            rec_compose(rotation, (const uint32 *)psx_addr(object + 216u, 36u), temporary);
+            rec_compose(rotation, vehicle_orientation[(object - 0x80066D14u) / 952u].delta_q30, temporary);
         }
         else
         {
             impulse = rec_shift(rec_mul(rec_neg(normal_speed), 272), 8u);
-            memcpy(temporary, psx_addr(object + 216u, 36u), 36u);
+            memcpy(temporary, vehicle_orientation[(object - 0x80066D14u) / 952u].delta_q30, sizeof(temporary));
         }
         length = (sint32)sub_8003B674((uint32)rec_add(rec_mul(relative.vx, relative.vx), rec_mul(relative.vz, relative.vz)));
         if (length > 0)
@@ -300,31 +298,33 @@ void game_800964B0(uint32 object, uint32 contact_mask)
             contact.vx >>= 1;
             contact.vy >>= 1;
             contact.vz >>= 1;
-            dr_race_normalize_vector(&contact, &contact);
+            vector_normalize(&contact, &contact);
             relative.vy = 0;
-            dr_race_normalize_vector(&relative, &relative);
+            vector_normalize(&relative, &relative);
             rec_cross(&relative, &contact, &axis);
             if (length < correction)
                 correction = length;
             angle = rec_shift(rec_mul(rec_shift(rec_mul(saved_y, correction), 4u), 854), 4u);
             rec_axis_rotation(basis, &axis, angle);
-            rec_compose(temporary, basis, (uint32 *)psx_addr(object + 216u, 36u));
-            w_u32(object + 112u, (uint32)rec_sub(r_s32(object + 112u), rec_shift(rec_mul(correction, relative.vx), 8u)));
-            w_u32(object + 120u, (uint32)rec_sub(r_s32(object + 120u), rec_shift(rec_mul(correction, relative.vz), 8u)));
+            rec_compose(temporary, basis, vehicle_orientation[(object - 0x80066D14u) / 952u].delta_q30);
+            vehicle_velocity[((object - 0x80066D14u) / 952u)][0] = (sint32)(uint32)((uint32)rec_sub(vehicle_velocity[((object - 0x80066D14u) / 952u)][0], rec_shift(rec_mul(correction, relative.vx), 8u)));
+            vehicle_velocity[((object - 0x80066D14u) / 952u)][2] = (sint32)(uint32)((uint32)rec_sub(vehicle_velocity[((object - 0x80066D14u) / 952u)][2], rec_shift(rec_mul(correction, relative.vz), 8u)));
         }
         else
-            memcpy(psx_addr(object + 216u, 36u), temporary, 36u);
+            memcpy(vehicle_orientation[(object - 0x80066D14u) / 952u].delta_q30, temporary, sizeof(temporary));
         for (component = 0u; component < 3u; ++component)
         {
-            uint32 velocity = object + 112u + component * 4u;
-            difference = rec_shift(rec_mul(r_s16(object + 752u + component * 2u), impulse), 8u);
-            w_u32(velocity, (uint32)rec_sub(r_s32(velocity), difference));
+            sint32 *velocity = vehicle_velocity[((object - 0x80066D14u) / 952u)] + component;
+            difference = rec_shift(rec_mul(vehicle_ground[(object - 0x80066D14u) / 952u].normal[component], impulse), 8u);
+            *velocity = rec_sub(*velocity, difference);
         }
     }
-    w_u32(object + 104u, (uint32)rec_add(r_s32(object + 104u), height));
+    vehicle_position[((object - 0x80066D14u) / 952u)][1] = (sint32)(uint32)((uint32)rec_add(vehicle_position[((object - 0x80066D14u) / 952u)][1], height));
     rec_orientation(object);
     for (component = 0u; component < 3u; ++component)
-        w_u32(object + 168u + component * 4u, (uint32)(r_s32(object + 100u + component * 4u) >> 8));
+    {
+        vehicle_orientation[(object - 0x80066D14u) / 952u].transform.t[component] = vehicle_position[((object - 0x80066D14u) / 952u)][component] >> 8;
+    }
     if (normal_speed < -2000)
-        sub_8001ED2C(10u, ~0u, 4096u, 4096, object + 100u, 0u);
+        audio_play_sound(10u, ~0u, 4096u, 4096, vehicle_position[((object - 0x80066D14u) / 952u)], NULL);
 }

@@ -1,61 +1,57 @@
 #include "draft_signatures.h"
-#include <stdio.h>
 #include <stdlib.h>
-extern uint32 sub_8001B884(uint32);
-extern uint32 sub_80033554(uint32, sint32, sint32, sint32);
 
-static sint32 region_pending(uint32 target, uint32 a, uint32 b, uint32 c, uint32 d)
-{
-    draft_agent1_missing_diagnostic("TODO Damage region %08X(%08X,%08X,%08X,%08X)\n", target, a, b, c, d);
-    abort();
-    return 0;
-}
+const sint16 damage_stage_thresholds[5] = {0, 256, 512, 768, 1025};
 
-static void region_deform(uint32 shape, uint32 data, uint32 vertices, uint32 damage)
-{
-    (void)sub_800351B8(shape, data, vertices, damage);
-}
+const sint16 damage_region_parts[13][3] = {
+    {2, 8, 11},
+    {1, 2, 11},
+    {1, 7, 11},
+    {7, 12, -1},
+    {9, -1, -1},
+    {5, 12, -1},
+    {3, 5, 12},
+    {3, 4, 12},
+    {4, 6, 12},
+    {6, -1, -1},
+    {10, -1, -1},
+    {8, 11, -1},
+    {0, -1, -1}
+};
 
-static void region_part(uint32 target, uint32 object, sint32 damage)
-{
-    if (target == 0x80033790u)
-        (void)sub_80033790(object, damage);
-    else if (target == 0x80033854u)
-        (void)sub_80033854(object, damage);
-    else
-        (void)region_pending(target, object, (uint32)damage, 0u, 0u);
-}
+static const uint8 damage_part_wheel[13] = {255, 255, 255, 255, 255, 0, 1, 2, 3, 255, 255, 255, 255};
 
 static sint32 region_test(uint32 mask, uint32 u, uint32 v, sint32 coordinate)
 {
-    return (sint32)sub_80033554(mask, (sint32)u, (sint32)v, coordinate);
+    return (sint32)damage_hits_regions(mask, (sint32)u, (sint32)v, coordinate);
 }
 
 static uint32 region_random_damage(uint32 player, sint32 damage)
 {
-    return (uint32)((sub_8001B884(player) & 255u) + 512u) < (uint32)damage;
+    return (uint32)((vehicle_random(player) & 255u) + 512u) < (uint32)damage;
 }
 
 /* Both original geometry streams share the same four packet layouts */
-static void region_packets(uint32 mesh, uint32 mask, uint32 stage, uint32 object, uint32 alternate)
+static void region_packets(MODEL_MESH mesh, uint32 mask, uint32 stage, uint32 object, uint32 alternate)
 {
-    uint32 stream, descriptor, packet, vertices, type, texture, replacement, index, vertex, count_vertices;
+    const MODEL_HEADER *header = (const MODEL_HEADER *)mesh.data;
+    const SVECTOR *vertices = (const SVECTOR *)(mesh.data + header->vertices_offset);
+    uint32 stream, type, texture, replacement, index, vertex, count_vertices;
     uint32 packet_stride, descriptor_stride, uv_stride, clut_offset, sum_u, sum_v, u, v, add_u, add_v;
     sint32 count, entry, excluded, object_clut;
-    replacement = alternate ? r_u16(0x8007A32Cu) : r_u16(0x8007A324u + stage * 2u);
-    excluded = r_s16(0x8007A32Eu);
-    object_clut = r_s16(object + 74u);
+    replacement = alternate ? vehicle_damage_materials.page[DAMAGE_LOW_DETAIL_PAGE] : vehicle_damage_materials.page[stage];
+    excluded = (sint16)vehicle_damage_materials.chassis;
+    object_clut = (sint16)vehicle_appearance[(object - 0x80066D14u) / 952u].tpage;
     add_u = (stage & 1u) << 6;
     add_v = (stage & 2u) << 6;
     for (stream = 0u; stream < 2u; ++stream)
     {
-        descriptor = mesh + r_u32(mesh + 48u);
-        packet = mesh + r_u32(mesh + 52u + stream * 4u);
-        vertices = mesh + r_u32(mesh + 44u);
-        while (r_u8(descriptor + 3u))
+        const uint8 *descriptor = mesh.data + header->groups_offset;
+        uint8 *packet = mesh.data + header->packet_offset[stream];
+        while (descriptor[3])
         {
-            count = r_s16(descriptor);
-            type = r_u8(descriptor + 2u);
+            count = (sint16)xport_load_le16(descriptor);
+            type = descriptor[2];
             descriptor += 4u;
             if (type > 3u)
                 continue;
@@ -66,15 +62,15 @@ static void region_packets(uint32 mesh, uint32 mask, uint32 stage, uint32 object
             descriptor_stride = type < 2u ? 20u : type == 2u ? 44u : 56u;
             for (index = 0u; (sint32)index < count; ++index)
             {
-                texture = r_u16(packet + clut_offset);
+                texture = xport_load_le16(packet + clut_offset);
                 if (alternate ? texture == replacement : ((sint32)texture != excluded && (sint32)texture != object_clut))
                 {
                     sum_u = 0u;
                     sum_v = 0u;
                     for (vertex = 0u; vertex < count_vertices; ++vertex)
                     {
-                        sum_u += r_u8(packet + 12u + vertex * uv_stride);
-                        sum_v += r_u8(packet + 13u + vertex * uv_stride);
+                        sum_u += packet[12u + vertex * uv_stride];
+                        sum_v += packet[13u + vertex * uv_stride];
                     }
                     u = sum_u / count_vertices;
                     v = sum_v / count_vertices;
@@ -83,8 +79,8 @@ static void region_packets(uint32 mesh, uint32 mask, uint32 stage, uint32 object
                         u = (u & 63u) << 1;
                         v = (v & 127u) << 1;
                     }
-                    entry = r_s16(descriptor);
-                    if (region_test(mask, u, v, r_s16(vertices + (uint32)entry * 8u)))
+                    entry = (sint16)xport_load_le16(descriptor);
+                    if (region_test(mask, u, v, vertices[entry].vx))
                     {
                         if (alternate)
                         {
@@ -92,17 +88,17 @@ static void region_packets(uint32 mesh, uint32 mask, uint32 stage, uint32 object
                             uint8 uv[8];
                             for (vertex = 0u; vertex < count_vertices; ++vertex)
                             {
-                                uv[vertex * 2u] = (uint8)((r_u8(packet + 12u + vertex * uv_stride) & 63u) + add_u);
-                                uv[vertex * 2u + 1u] = (uint8)((r_u8(packet + 13u + vertex * uv_stride) & 127u) + add_v);
+                                uv[vertex * 2u] = (uint8)((packet[12u + vertex * uv_stride] & 63u) + add_u);
+                                uv[vertex * 2u + 1u] = (uint8)((packet[13u + vertex * uv_stride] & 127u) + add_v);
                             }
                             for (vertex = 0u; vertex < count_vertices; ++vertex)
                             {
-                                w_u8(packet + 12u + vertex * uv_stride, uv[vertex * 2u]);
-                                w_u8(packet + 13u + vertex * uv_stride, uv[vertex * 2u + 1u]);
+                                packet[12u + vertex * uv_stride] = uv[vertex * 2u];
+                                packet[13u + vertex * uv_stride] = uv[vertex * 2u + 1u];
                             }
                         }
                         else
-                            w_u16(packet + clut_offset, (uint16)replacement);
+                            xport_store_le16(packet + clut_offset, (uint16)replacement);
                     }
                 }
                 packet += packet_stride;
@@ -113,11 +109,16 @@ static void region_packets(uint32 mesh, uint32 mask, uint32 stage, uint32 object
 }
 
 /* Full boot 30470 with the live incoming fourth damage argument */
-void sub_80030470(uint32 player, uint32 object, uint32 region, sint32 damage)
+void vehicle_update_damage_region(uint32 player, uint32 object, uint32 region, sint32 damage)
 {
-    uint32 mesh = r_u32(object + 24u), vertices = mesh + r_u32(mesh + 44u), mapped, slot, mask = 0u, stage = 0u;
+    FUNCTION_MARKER(0x80030470u, "SLUS_009.69");
+    const VEHICLE_MODELS *models = &vehicle_models[(object - 0x80066D14u) / 952u];
+    const MODEL_HEADER *header = (const MODEL_HEADER *)models->current.data;
+    SVECTOR *vertices = (SVECTOR *)(models->current.data + header->vertices_offset);
+    uint32 mapped, slot, mask = 0u, stage = 0u;
+    VEHICLE_DAMAGE *state = &vehicle_damage[(object - 0x80066D14u) / 952u];
     uint32 part, current, flags, map, alpha, bit;
-    sint32 owner_count = (sint32)r_u32(0x80064C14u), limit;
+    sint32 owner_count = (sint32)race_config.last_local_player, limit;
     if ((sint32)region < 3)
         mapped = 3u - region;
     else if ((sint32)region < 12)
@@ -126,63 +127,69 @@ void sub_80030470(uint32 player, uint32 object, uint32 region, sint32 damage)
         mapped = region;
     if (owner_count >= (sint32)player)
     {
-        region_deform(r_u32(0x8007A330u + mapped * 4u), r_u32(0x800650B4u), vertices, object + 338u);
+        vehicle_deform_group(0u, mapped, vertices, state->region);
     }
-    else if (r_u8(object + 82u))
+    else if (vehicle_appearance[(object - 0x80066D14u) / 952u].detailed)
     {
-        region_deform(r_u32(0x8007A364u + mapped * 4u), r_u32(0x800650B8u), vertices, object + 338u);
+        vehicle_deform_group(1u, mapped, vertices, state->region);
     }
     for (slot = 0u; slot < 3u; ++slot)
     {
-        sint32 signed_part = r_s16(0x8005AA48u + region * 6u + slot * 2u);
+        sint32 signed_part = damage_region_parts[region][slot];
         if (signed_part == -1)
             continue;
         part = (uint32)signed_part;
-        current = r_u8(object + 364u + part);
-        if (damage >= r_s16(0x8005AAAAu + current * 2u))
+        current = state->stage[part];
+        XASSERT(current < 4u && damage <= 1024);
+        if (current >= 4u || damage > 1024)
+            abort();
+        if (damage >= damage_stage_thresholds[current + 1u])
         {
             stage = current + 1u;
-            while (stage < 4u && damage >= r_s16(0x8005AAAAu + stage * 2u))
+            while (stage < 4u && damage >= damage_stage_thresholds[stage + 1u])
+            {
                 ++stage;
-            w_u8(object + 364u + part, (uint8)stage);
+            }
+            state->stage[part] = (uint8)stage;
             mask += 1u << (part & 31u);
         }
         if (part == 12u && damage >= 769)
-            region_part(0x80033790u, object, damage);
+            (void)damage_region_12_panel(state, damage);
         if (part == 11u && damage >= 769)
-            region_part(0x80033854u, object, damage);
+            (void)damage_region_11_panel(state, damage);
         if (part == 2u || part == 1u)
         {
             if (damage >= 769 || (damage >= 513 && region_random_damage(player, damage)))
-                w_u8(object + 377u, r_u8(object + 377u) & (part == 2u ? 0xBFu : 0x7Fu));
+                state->light_mask &= (uint8)(part == 2u ? 0xBFu : 0x7Fu);
         }
         if (part == 4u || part == 3u)
         {
             if (damage >= 769)
-                w_u8(object + 377u, r_u8(object + 377u) & (part == 4u ? 0xEAu : 0xD5u));
+                state->light_mask &= (uint8)(part == 4u ? 0xEAu : 0xD5u);
             else if (damage >= 513)
             {
-                flags = r_u8(object + 377u);
+                flags = state->light_mask;
                 for (bit = 0u; bit < 3u; ++bit)
                 {
                     if (region_random_damage(player, damage))
                         flags &= ~(1u << (bit * 2u + (part == 4u ? 0u : 1u)));
                 }
-                w_u8(object + 377u, (uint8)flags);
+                state->light_mask = (uint8)flags;
             }
         }
-        /* Original LBU map value is never equal to signed minus one */
-        map = r_u8(0x8005AA98u + part);
-        alpha = r_u8(object + 379u + map);
+        map = damage_part_wheel[part];
+        if (map >= 4u)
+            continue;
+        alpha = state->wheel_alpha[map];
         limit = 255 - (damage >> 4);
         if ((sint32)alpha < limit)
             limit = (sint32)alpha;
-        w_u8(object + 379u + map, (uint8)limit);
+        state->wheel_alpha[map] = (uint8)limit;
     }
     if (!mask)
         return;
-    if (owner_count >= (sint32)player || r_u8(object + 82u))
-        region_packets(r_u32(object + 24u), mask, stage, object, 0u);
+    if (owner_count >= (sint32)player || vehicle_appearance[(object - 0x80066D14u) / 952u].detailed)
+        region_packets(models->current, mask, stage, object, 0u);
     if (owner_count < (sint32)player)
-        region_packets(r_u32(object + 28u), mask, stage, object, 1u);
+        region_packets(models->base, mask, stage, object, 1u);
 }

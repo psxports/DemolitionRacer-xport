@@ -1,9 +1,6 @@
 #include "draft_signatures.h"
 #include <stdio.h>
 #include <stdlib.h>
-extern uint32 sub_80016340(uint32 object);
-extern uint32 sub_8001ED2C(uint32, uint32, uint32, sint32, uint32, uint32);
-extern uint32 sub_8002C188(uint32 state, uint32 position);
 
 static uint32 ai_motion_step(uint32 value, uint32 timestep)
 {
@@ -18,60 +15,62 @@ void game_8009C35C(uint32 carindex)
 {
     uint32 object = 0x80066D14u + carindex * 952u, index, count = 0u, action;
     sint32 threshold;
-    if (r_u8(object + 378u) & 1u)
-        w_u16(object + 16u, 0u);
-    w_u16(object + 906u, (uint16)(r_u16(object + 906u) + 1u));
-    w_u8(object + 941u, 0u);
-    threshold = -(sint32)(sint16)r_u16(r_u32(object + 4u) + 100u);
+    if (vehicle_damage[carindex].flags & 1u)
+        vehicle_drive[(object - 0x80066D14u) / 952u].throttle = 0u;
+    ++vehicle_motion[(object - 0x80066D14u) / 952u].recovery_ticks;
+    vehicle_motion[carindex].wall_hit = 0u;
+    threshold = -(sint32)vehicle_drive[carindex].spec->travel_limit;
     for (index = 0u; index < 4u; ++index)
-        if (threshold >= (sint32)r_u32(object + 840u + index * 4u))
+    {
+        if (threshold >= vehicle_ground[(object - 0x80066D14u) / 952u].travel[index])
             ++count;
+    }
     if (count)
-        sub_8001ED2C((randPSX() & 1u) + 19u, ~0u, 4096u, 4096, object + 100u, 0u);
-    action = r_u8(object + 940u);
+        audio_play_sound((randPSX() & 1u) + 19u, ~0u, 4096u, 4096, vehicle_position[((object - 0x80066D14u) / 952u)], NULL);
+    action = vehicle_motion[carindex].recovery_mode;
     if (action == 0u)
     {
         game_80099F74(object);
-        if (r_u8(object + 942u) == 15u)
+        if (vehicle_ground[(object - 0x80066D14u) / 952u].airborne_mask == 15u)
             game_80097AA0(object);
         else
             game_8009BA10(object);
         game_8009B348(object);
-        game_80091FDC(carindex, 0x8009A8E8u, 0x80064C40u);
+        vehicle_resolve_track_contacts(carindex, 0x8009A8E8u, vehicle_contact_order[0]);
     }
     else if (action == 1u)
     {
         game_80096CA0(object);
-        w_u32(object + 124u, (uint32)(sint32)(sint16)r_u16(object + 40u) << 8);
-        w_u32(object + 128u, (uint32)(sint32)(sint16)r_u16(object + 42u) << 8);
-        w_u32(object + 132u, (uint32)(sint32)(sint16)r_u16(object + 44u) << 8);
-        sub_80016340(object);
+        vehicle_angles[(object - 0x80066D14u) / 952u][0] = (sint32)((uint32)(sint32)vehicle_orientation[(object - 0x80066D14u) / 952u].euler[0] << 8);
+        vehicle_angles[(object - 0x80066D14u) / 952u][1] = (sint32)((uint32)(sint32)vehicle_orientation[(object - 0x80066D14u) / 952u].euler[1] << 8);
+        vehicle_angles[(object - 0x80066D14u) / 952u][2] = (sint32)((uint32)(sint32)vehicle_orientation[(object - 0x80066D14u) / 952u].euler[2] << 8);
+        vehicle_free_rev(&vehicle_drive[carindex]);
         game_80096E10(object);
-        game_80091FDC(carindex, 0x80096D84u, 0x80064C48u);
+        vehicle_resolve_track_contacts(carindex, 0x80096D84u, vehicle_contact_order[1]);
     }
 }
 
 void game_8009CE54(uint32 carindex)
 {
     uint32 object = 0x80066D14u + carindex * 952u, timestep;
-    if (r_u8(object + 378u) & 1u)
-        w_u16(object + 16u, 0u);
-    w_u8(object + 941u, 0u);
+    if (vehicle_damage[carindex].flags & 1u)
+        vehicle_drive[(object - 0x80066D14u) / 952u].throttle = 0u;
+    vehicle_motion[carindex].wall_hit = 0u;
     game_8009C58C(object);
-    timestep = r_u32(0x800651C4u);
-    w_u32(object + 128u, r_u32(object + 128u) + ai_motion_step(r_u32(object + 140u), timestep));
-    w_u32(object + 100u, r_u32(object + 100u) + ai_motion_step(r_u32(object + 112u), timestep));
-    w_u32(object + 108u, r_u32(object + 108u) + ai_motion_step(r_u32(object + 120u), timestep));
-    w_u16(object + 40u, 0u);
-    w_u16(object + 44u, 0u);
-    w_u16(object + 752u, 0u);
-    w_u16(object + 756u, 0u);
-    w_u16(object + 754u, (uint16)-4096);
-    w_u32(object + 172u, (uint32)((sint32)r_u32(object + 104u) >> 8));
-    w_u16(object + 42u, (uint16)((sint32)r_u32(object + 128u) >> 8));
-    w_u32(object + 168u, (uint32)((sint32)r_u32(object + 100u) >> 8));
-    w_u32(object + 176u, (uint32)((sint32)r_u32(object + 108u) >> 8));
-    sub_8002C188(object + 88u, object + 100u);
-    sub_8003C960((sint16 *)psx_addr(object + 148u, 18u), (const sint16 *)psx_addr(object + 40u, 6u));
+    timestep = race_clock.step;
+    vehicle_angles[(object - 0x80066D14u) / 952u][1] = (sint32)((uint32)vehicle_angles[(object - 0x80066D14u) / 952u][1] + ai_motion_step((uint32)vehicle_angular_velocity[(object - 0x80066D14u) / 952u][1], timestep));
+    vehicle_position[((object - 0x80066D14u) / 952u)][0] = (sint32)(uint32)((uint32)vehicle_position[((object - 0x80066D14u) / 952u)][0] + ai_motion_step((uint32)vehicle_velocity[((object - 0x80066D14u) / 952u)][0], timestep));
+    vehicle_position[((object - 0x80066D14u) / 952u)][2] = (sint32)(uint32)((uint32)vehicle_position[((object - 0x80066D14u) / 952u)][2] + ai_motion_step((uint32)vehicle_velocity[((object - 0x80066D14u) / 952u)][2], timestep));
+    vehicle_orientation[(object - 0x80066D14u) / 952u].euler[0] = 0;
+    vehicle_orientation[(object - 0x80066D14u) / 952u].euler[2] = 0;
+    vehicle_ground[(object - 0x80066D14u) / 952u].normal[0] = 0;
+    vehicle_ground[(object - 0x80066D14u) / 952u].normal[2] = 0;
+    vehicle_ground[(object - 0x80066D14u) / 952u].normal[1] = -4096;
+    vehicle_orientation[(object - 0x80066D14u) / 952u].transform.t[1] = vehicle_position[((object - 0x80066D14u) / 952u)][1] >> 8;
+    vehicle_orientation[(object - 0x80066D14u) / 952u].euler[1] = (sint16)((uint16)((sint32)vehicle_angles[(object - 0x80066D14u) / 952u][1] >> 8));
+    vehicle_orientation[(object - 0x80066D14u) / 952u].transform.t[0] = vehicle_position[((object - 0x80066D14u) / 952u)][0] >> 8;
+    vehicle_orientation[(object - 0x80066D14u) / 952u].transform.t[2] = vehicle_position[((object - 0x80066D14u) / 952u)][2] >> 8;
+    track_find(&vehicle_track[(((object) - 0x80066D14u) / 952u)], vehicle_position[((object - 0x80066D14u) / 952u)]);
+    sub_8003C960((sint16 *)vehicle_orientation[(object - 0x80066D14u) / 952u].transform.m, vehicle_orientation[(object - 0x80066D14u) / 952u].euler);
     game_8009141C(carindex);
 }

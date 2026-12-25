@@ -4,7 +4,29 @@ FULL_NAME := Demolition Racer
 CONFIG ?= Release
 APP_SOURCES := \
 	../../game_main.c \
+	../../game_menu_flow.c \
+	../../game_menu_grid.c \
 	../../game_data.c \
+	../../game_textures.c \
+	../../game_settings.c \
+	../../game_music.c \
+	../../game_race_config.c \
+	../../game_race_flow.c \
+	../../game_cheats.c \
+	../../game_replay.c \
+	../../game_frame.c \
+	../../game_packets.c \
+	../../game_font_packets.c \
+	../../game_font_metrics.c \
+	../../game_menu_wave.c \
+	../../game_geometry.c \
+	../../game_selection.c \
+	../../game_vehicle_paint.c \
+	../../game_player_names.c \
+	../../game_controller.c \
+	../../game_input.c \
+	../../game_race_input.c \
+	../../game_save.c \
 	../../game_link_stubs.c \
 	../../draft_agent1.c \
 	../../draft_agent1_extra.c \
@@ -12,9 +34,11 @@ APP_SOURCES := \
 	../../draft_agent3.c \
 	../../game_bootstrap.c \
 	../../game_missing.c \
-	../../game_pres_init.c \
+	../../game_records.c \
+	../../game_league.c \
+	../../game_unlocks.c \
 	../../game_pres_main.c \
-	../../game_pres_support.c \
+	../../game_menu_objects.c \
 	../../game_pres_menu.c \
 	../../game_race_start.c \
 	../../game_race_setup.c \
@@ -39,6 +63,7 @@ APP_SOURCES := \
 	../../game_race_audio.c \
 	../../game_race_text.c \
 	../../game_race_camera.c \
+	../../game_race_fade.c \
 	../../game_race_physics.c \
 	../../game_race_motion_angles.c \
 	../../game_race_hud.c \
@@ -58,6 +83,7 @@ APP_SOURCES := \
 	../../game_race_car_draw.c \
 	../../game_race_car_lighting.c \
 	../../game_race_finish.c \
+	../../game_finish_skull.c \
 	../../game_race_pause.c \
 	../../game_race_pause_menu.c \
 	../../game_race_pause_audio.c \
@@ -119,9 +145,6 @@ APP_SOURCES := \
 	../../game_movie_boot.c \
 	../../game_movie_controller.c \
 	../../game_movie_sdk.c
-APP_DEFINES := -DAP_WEB -DFIELD_RATE=60 -DWND_WIDTH=960 -DWND_HEIGHT=720 -DWND_TITLE=\"DR\"
-ifeq ($(CONFIG),Release)
-APP_DEFINES += -DXPORT_DISABLE_FUNCTION_MARKERS
-endif
+APP_DEFINES := -DFIELD_RATE=60 -DWND_WIDTH=960 -DWND_HEIGHT=720 -DWND_TITLE=\"DR\"
 WEB_EXCLUDE_FILES := DATA/DD.DAT DATA/_ZYXWVUT.ZYX DATA/MOVPLAY.EXE DATA/*.XA
 include ../../../../xport/src/platform/web/Makefile

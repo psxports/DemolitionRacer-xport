@@ -1,13 +1,48 @@
-#include "draft_signatures.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
-#define R32(a) (*(uint32 *)psx_addr((a), 4u))
-#define R16(a) (*(uint16 *)psx_addr((a), 2u))
-#define R8(a) (*(uint8 *)psx_addr((a), 1u))
+#include "draft_signatures.h"
+#include "psx_gpu.h"
 
-uint32 dr_race_motion_sqrt(uint32 value);
+uint32 draft_agent3_missing_8003D9AC(uint32 mode);
+
+FLARE_STATE flare;
+
+/* GAME.BIN scales at 0x800BF860 and level directions at 0x800BF898 */
+static const sint16 flare_scale[8] = {256, 128, 96, 32, -32, -96, -128, -160};
+static const SVECTOR flare_direction[30] = {
+    {1024, 512, 512, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 700, -512, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 512, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+    {1024, 512, 0, 0},
+};
+
 uint32 sub_80043450(uint32 x, uint32 z);
 sint32 draft_agent3_missing_800437EC(uint32 angle);
 sint32 draft_agent3_missing_8004388C(uint32 angle);
@@ -24,192 +59,252 @@ static uint32 flare_half(uint32 value)
     return (uint32)((sint32)(value + (value >> 31)) >> 1);
 }
 
-static uint32 flare_signed_half(uint32 address)
-{
-    return (uint32)(sint32)(sint16)R16(address);
-}
-
-static void flare_link(uint32 packet, uint32 slot)
-{
-    R32(packet) = (R32(packet) & 0xFF000000u) | (R32(slot) & 0xFFFFFFu);
-    R32(slot) = (R32(slot) & 0xFF000000u) | (packet & 0xFFFFFFu);
-}
-
-static void flare_quad(uint32 packet, uint32 x, uint32 y, uint32 width, uint32 height)
+static void flare_quad(uint8 *packet, uint32 x, uint32 y, uint32 width, uint32 height)
 {
     uint32 left = x - flare_half(width), right = left + width;
     uint32 top = y - flare_half(height), bottom = top + height;
-    R16(packet + 8u) = (uint16)left;
-    R16(packet + 16u) = (uint16)right;
-    R16(packet + 32u) = (uint16)right;
-    R16(packet + 10u) = (uint16)top;
-    R16(packet + 18u) = (uint16)top;
-    R16(packet + 24u) = (uint16)left;
-    R16(packet + 26u) = (uint16)bottom;
-    R16(packet + 34u) = (uint16)bottom;
+    xport_store_le16(packet + 8u, (uint16)left);
+    xport_store_le16(packet + 16u, (uint16)right);
+    xport_store_le16(packet + 32u, (uint16)right);
+    xport_store_le16(packet + 10u, (uint16)top);
+    xport_store_le16(packet + 18u, (uint16)top);
+    xport_store_le16(packet + 24u, (uint16)left);
+    xport_store_le16(packet + 26u, (uint16)bottom);
+    xport_store_le16(packet + 34u, (uint16)bottom);
 }
 
-/* Original 4F1BC packet fields with the rectangle kept in native local storage */
-static void flare_move(uint32 packet, const PSX_RECT *rectangle, uint32 x, uint32 y)
-{
-    uint32 source, size;
-    R32(packet + 4u) = 0x01000000u;
-    R32(packet + 8u) = 0x80000000u;
-    R8(packet + 3u) = rectangle->w && rectangle->h ? 5u : 0u;
-    memcpy(&source, rectangle, 4u);
-    R32(packet + 16u) = (y << 16) | (x & 0xFFFFu);
-    R32(packet + 12u) = source;
-    memcpy(&size, (const uint8 *)rectangle + 4u, 4u);
-    R32(packet + 20u) = size;
-}
 
-void game_8008F924(uint32 object)
-{
-    uint32 index, slot, owned;
-    for (index = 0u; index < 10u; ++index)
-    {
-        slot = 0x800BFF50u + index * 4u;
-        if (R32(slot) != object)
-            continue;
-        owned = R32(object + 92u);
-        if (owned)
-            sub_8004261C(owned);
-        sub_8004261C(object);
-        R32(slot) = 0u;
-    }
-}
 
-extern void game_8008C864(uint32 object);
-
-void game_8008F6F8(void)
+void flare_build(void)
 {
-    uint32 index, object;
-    for (index = 0u; index < 10u; ++index)
-    {
-        object = R32(0x800BFF50u + index * 4u);
-        if (!object)
-            continue;
-        if (R8(object + 156u) == 1u)
-            game_8008C864(object);
-        else
-            game_8008F924(object);
-    }
-}
-
-void game_800B3924(void)
-{
+    FUNCTION_MARKER(0x800B3924u, "GAME.BIN");
     SVECTOR point;
     MATRIX translation = {0};
     PSX_RECT rectangle;
     sint32 screen, projected_depth, flags;
-    uint32 frame, track, ordering_table, x, y, width, height, dx, dy, distance, angle;
-    uint32 cosine, sine, scale, center_x, center_y, packet, bank, color, environment, slot;
-    uint32 candidate, index, template_address, fw, fh, wc, ws, hc, hs;
-    frame = R32(0x80065128u);
-    track = R32(0x80064C08u);
-    R32(0x800C7688u + frame * 4u) = 0u;
-    memcpy(&point, psx_addr(0x800BF890u + track * 8u, sizeof(point)), sizeof(point));
-    ordering_table = 0x800C73FCu + R32(0x80065128u) * 8u;
-    ClearOTagPSX(ordering_table, 2u, 0x8005CCE8u, 0x8005CCD4u, 0x8005CC2Au, 0x8005CC24u, 0x800122D8u);
-    if (R32(0x80064A44u))
+    uint32 frame;
+    uint32 track;
+    uint32 *ordering_table;
+    uint32 x;
+    uint32 y;
+    uint32 width;
+    uint32 height;
+    uint32 dx;
+    uint32 dy;
+    uint32 distance;
+    uint32 angle;
+    uint32 cosine;
+    uint32 sine;
+    uint32 scale;
+    uint32 center_x;
+    uint32 center_y;
+    uint8 *packet;
+    uint32 color;
+    uint8 *ot_address;
+    uint8 *slot;
+    uint32 candidate;
+    uint32 index;
+    FLARE_SPRITE *sprite;
+    uint32 fw;
+    uint32 fh;
+    uint32 wc;
+    uint32 ws;
+    uint32 hc;
+    uint32 hs;
+    frame = frame_state.buffer_index;
+    track = race_config.level - 1u;
+    flare.valid[frame] = 0u;
+    if (track >= 30u)
+        abort();
+    point = flare_direction[track];
+    ordering_table = flare.ot[frame_state.buffer_index];
+    if (r_u8(0x8005CC2Au) >= 2u)
+    {
+        /* Preserve the original printf-only diagnostic identity */
+        (void)xport_guest_call3(r_u32(0x8005CC24u), 0x800122D8u, 0x800C73FCu + frame_state.buffer_index * 8u, 2u);
+    }
+    ClearOTag(ordering_table, 2);
+    w_u32(0x8005CCE8u, 0x0405CCD4u);
+    xport_store_le32(ordering_table + 1u, 0x0005CCE8u);
+    if (race_flow.finish_state)
         return;
     if (!point.vx && !point.vy && !point.vz)
         return;
-    SetRotMatrix((MATRIX *)psx_addr(0x80081BA4u, sizeof(MATRIX)));
-    translation.t[0] = (sint32)R32(0x800BF988u);
-    translation.t[1] = (sint32)R32(0x800BF98Cu);
-    translation.t[2] = (sint32)R32(0x800BF990u);
+    SetRotMatrix(&geometry.view_rot);
     SetTransMatrix(&translation);
     projected_depth = gte_project_full_depth(&point, &screen, &flags);
     if (projected_depth <= 0)
         return;
     x = (uint32)(sint32)(sint16)screen;
     y = (uint32)(sint32)(sint16)((uint32)screen >> 16);
-    width = R32(0x8006511Cu);
+    width = frame_state.viewport_width;
     if ((sint32)x < -12 || (sint32)x >= (sint32)(width + 12u))
         return;
-    height = R32(0x80065120u);
+    height = frame_state.viewport_height;
     if ((sint32)y < -12 || (sint32)y >= (sint32)(height + 12u))
         return;
     dx = x - flare_half(width);
     dy = y - flare_half(height);
-    distance = dr_race_motion_sqrt(dx * dx + dy * dy);
+    distance = race_sqrt(dx * dx + dy * dy);
     angle = sub_80043450(dy, dx) - 512u;
     cosine = (uint32)draft_agent3_missing_800437EC(angle);
     sine = (uint32)draft_agent3_missing_8004388C(angle);
-    scale = flare_signed_half(0x800BF860u);
-    frame = R32(0x80065128u);
-    memcpy(&rectangle, psx_addr(0x8008BC50u, sizeof(rectangle)), sizeof(rectangle));
-    bank = frame * 40u;
-    packet = 0x800C710Cu + bank;
-    center_x = flare_half(R32(0x8006511Cu)) + flare_shift(dx * scale, 8u);
-    center_y = flare_half(R32(0x80065120u)) + flare_shift(dy * scale, 8u);
-    flare_quad(packet, center_x, center_y, flare_signed_half(0x800C7108u), flare_signed_half(0x800C710Au));
-    environment = R32(0x80065118u);
-    slot = R32(environment + 112u) + (R32(0x800654F0u) << 2) - 8u;
-    flare_link(packet, slot);
-    R32(0x800C7688u + frame * 4u) = 1u;
+    scale = (uint32)(sint32)flare_scale[0];
+    frame = frame_state.buffer_index;
+    rectangle.x = 0;
+    rectangle.y = 0;
+    rectangle.w = 16;
+    rectangle.h = 16;
+    packet = (uint8 *)flare.sprite[0].packet[frame];
+    center_x = flare_half(frame_state.viewport_width) + flare_shift(dx * scale, 8u);
+    center_y = flare_half(frame_state.viewport_height) + flare_shift(dy * scale, 8u);
+    flare_quad(packet, center_x, center_y, (uint32)(sint32)flare.sprite[0].width, (uint32)(sint32)flare.sprite[0].height);
+    ot_address = (uint8 *)frame_state.current->ot;
+    slot = (uint8 *)((uintptr_t)(ot_address) + (intptr_t)(sint32)(uint32)((frame_state.ot_entries << 2) - 8u));
+    AddPrim(slot, packet);
+    flare.valid[frame] = 1u;
     candidate = x - 8u;
     if ((sint32)candidate < 0)
         candidate = 0u;
-    if ((sint32)candidate > (sint32)(R32(0x8006511Cu) - 1u))
-        candidate = R32(0x8006511Cu) - 1u;
+    if ((sint32)candidate > (sint32)(frame_state.viewport_width - 1u))
+        candidate = frame_state.viewport_width - 1u;
     rectangle.x = (sint16)candidate;
-    environment = R32(0x80065118u);
+    ot_address = (uint8 *)frame_state.current->ot;
     candidate = y - 8u;
     if ((sint32)candidate < 0)
         candidate = 0u;
-    if ((sint32)candidate > (sint32)(R32(0x80065120u) - 1u))
-        candidate = R32(0x80065120u) - 1u;
-    rectangle.y = (sint16)(candidate + flare_signed_half(environment + 10u));
-    packet = 0x800C7420u + R32(0x80065128u) * 24u;
-    flare_move(packet, &rectangle, 624u, 0u);
-    flare_link(packet, R32(R32(0x80065118u) + 112u) + 8u);
-    frame = R32(0x80065128u);
-    packet = 0x800C73ACu + frame * 40u;
-    R8(packet + 4u) = (uint8)flare_half(R32(0x800C7450u));
-    R8(packet + 5u) = (uint8)flare_half(R32(0x800C7450u));
-    R8(packet + 6u) = (uint8)flare_half(R32(0x800C7450u));
-    flare_quad(packet, center_x, center_y, flare_signed_half(0x800C73A8u), flare_signed_half(0x800C73AAu));
-    flare_link(packet, R32(R32(0x80065118u) + 112u) + 8u);
-    if ((sint32)x < 0 || (sint32)x >= (sint32)R32(0x8006511Cu) || (sint32)y < 0 || (sint32)y >= (sint32)R32(0x80065120u))
+    if ((sint32)candidate > (sint32)(frame_state.viewport_height - 1u))
+        candidate = frame_state.viewport_height - 1u;
+    rectangle.y = (sint16)(candidate + (uint32)(sint32)frame_state.current->draw.ofs[1]);
+    packet = (uint8 *)flare.move[frame_state.buffer_index];
+    SetDrawMove((DR_MOVE *)packet, &rectangle, 624, 0);
+    AddPrim((uint8 *)((uintptr_t)((uint8 *)frame_state.current->ot) + (intptr_t)(sint32)(uint32)(8u)), packet);
+    frame = frame_state.buffer_index;
+    packet = (uint8 *)flare.sprite[8].packet[frame];
+    xport_store_u8(packet + 4u, (uint8)flare_half(flare.brightness));
+    xport_store_u8(packet + 5u, (uint8)flare_half(flare.brightness));
+    xport_store_u8(packet + 6u, (uint8)flare_half(flare.brightness));
+    flare_quad(packet, center_x, center_y, (uint32)(sint32)flare.sprite[8].width, (uint32)(sint32)flare.sprite[8].height);
+    AddPrim((uint8 *)((uintptr_t)((uint8 *)frame_state.current->ot) + (intptr_t)(sint32)(uint32)(8u)), packet);
+    if ((sint32)x < 0 || (sint32)x >= (sint32)frame_state.viewport_width || (sint32)y < 0 || (sint32)y >= (sint32)frame_state.viewport_height)
         return;
     if ((sint32)distance < 64)
     {
         color = 192u - distance * 3u;
-        R8(0x800C745Cu + R32(0x80065128u) * 24u) = (uint8)color;
-        R8(0x800C745Du + R32(0x80065128u) * 24u) = (uint8)color;
-        R8(0x800C745Eu + R32(0x80065128u) * 24u) = (uint8)color;
-        frame = R32(0x80065128u);
-        flare_link(0x800C7458u + frame * 24u, ordering_table);
-        flare_link(0x800C7410u + frame * 8u, ordering_table);
+        ((uint8 *)flare.overlay[frame_state.buffer_index])[4u] = (uint8)color;
+        ((uint8 *)flare.overlay[frame_state.buffer_index])[5u] = (uint8)color;
+        ((uint8 *)flare.overlay[frame_state.buffer_index])[6u] = (uint8)color;
+        frame = frame_state.buffer_index;
+        AddPrim(ordering_table, flare.overlay[frame]);
+        AddPrim(ordering_table, flare.mode[frame]);
     }
-    color = flare_half(R32(0x800C7450u));
+    color = flare_half(flare.brightness);
     for (index = 1u; index < 8u; ++index)
     {
-        scale = flare_signed_half(0x800BF860u + index * 2u);
-        frame = R32(0x80065128u);
-        template_address = 0x800C7108u + index * 84u;
-        packet = template_address + frame * 40u + 4u;
-        center_x = flare_half(R32(0x8006511Cu)) + flare_shift(dx * scale, 8u);
-        center_y = flare_half(R32(0x80065120u)) + flare_shift(dy * scale, 8u);
-        fw = flare_signed_half(template_address);
-        fh = flare_signed_half(template_address + 2u);
+        scale = (uint32)(sint32)flare_scale[index];
+        frame = frame_state.buffer_index;
+        sprite = flare.sprite + index;
+        packet = (uint8 *)sprite->packet[frame];
+        center_x = flare_half(frame_state.viewport_width) + flare_shift(dx * scale, 8u);
+        center_y = flare_half(frame_state.viewport_height) + flare_shift(dy * scale, 8u);
+        fw = (uint32)(sint32)sprite->width;
+        fh = (uint32)(sint32)sprite->height;
         wc = flare_half(fw * cosine);
         ws = flare_half(fw * sine);
         hc = flare_half(fh * cosine);
         hs = flare_half(fh * sine);
-        R16(packet + 8u) = (uint16)(center_x + flare_shift(0u - wc + hs, 12u));
-        R16(packet + 10u) = (uint16)(center_y + flare_shift(0u - ws - hc, 12u));
-        R16(packet + 16u) = (uint16)(center_x + flare_shift(wc + hs, 12u));
-        R16(packet + 18u) = (uint16)(center_y + flare_shift(ws - hc, 12u));
-        R16(packet + 24u) = (uint16)(center_x + flare_shift(0u - wc - hs, 12u));
-        R16(packet + 26u) = (uint16)(center_y + flare_shift(0u - ws + hc, 12u));
-        R16(packet + 32u) = (uint16)(center_x + flare_shift(wc - hs, 12u));
-        R16(packet + 34u) = (uint16)(center_y + flare_shift(ws + hc, 12u));
-        R8(packet + 4u) = (uint8)color;
-        R8(packet + 5u) = (uint8)color;
-        R8(packet + 6u) = (uint8)color;
-        flare_link(packet, ordering_table);
+        xport_store_le16(packet + 8u, (uint16)(center_x + flare_shift(0u - wc + hs, 12u)));
+        xport_store_le16(packet + 10u, (uint16)(center_y + flare_shift(0u - ws - hc, 12u)));
+        xport_store_le16(packet + 16u, (uint16)(center_x + flare_shift(wc + hs, 12u)));
+        xport_store_le16(packet + 18u, (uint16)(center_y + flare_shift(ws - hc, 12u)));
+        xport_store_le16(packet + 24u, (uint16)(center_x + flare_shift(0u - wc - hs, 12u)));
+        xport_store_le16(packet + 26u, (uint16)(center_y + flare_shift(0u - ws + hc, 12u)));
+        xport_store_le16(packet + 32u, (uint16)(center_x + flare_shift(wc - hs, 12u)));
+        xport_store_le16(packet + 34u, (uint16)(center_y + flare_shift(ws + hc, 12u)));
+        xport_store_u8(packet + 4u, (uint8)color);
+        xport_store_u8(packet + 5u, (uint8)color);
+        xport_store_u8(packet + 6u, (uint8)color);
+        AddPrim(ordering_table, packet);
     }
+}
+
+
+void flare_init(void)
+{
+    static const char names[9][8] = {"Sun01", "Flare02", "Flare03", "Flare04", "Flare05", "Flare06", "Flare07", "Flare08", "Sun02"};
+    FUNCTION_MARKER(0x800B3640u, "GAME.BIN");
+    uint32 buffer, i;
+    if (!gpu_register_packet_range(&flare, sizeof(flare)))
+        abort();
+    for (buffer = 0; buffer < 2u; ++buffer)
+    {
+        uint8 *p = (uint8 *)flare.overlay[buffer];
+        uint32 width = frame_state.viewport_width, height = frame_state.viewport_height;
+        xport_store_u8(p + 3u, 5u);
+        xport_store_u8(p + 7u, 0x2au);
+        xport_store_le16(p + 8u, 0u);
+        xport_store_le16(p + 10u, 0u);
+        xport_store_le16(p + 12u, width);
+        xport_store_le16(p + 14u, 0u);
+        xport_store_le16(p + 16u, 0u);
+        xport_store_le16(p + 18u, height);
+        xport_store_le16(p + 20u, width);
+        xport_store_le16(p + 22u, height);
+        SetDrawMode1(flare.mode[buffer], 0, 1, 32u);
+        for (i = 0; i < 9u; ++i)
+        {
+            FLARE_SPRITE *record = flare.sprite + i;
+            const TEXTURE_RECORD *texture = texture_lookup(names[i]);
+            uint32 width_tex = texture->w, height_tex = texture->h;
+            uint32 u = texture->u, v = texture->v;
+            p = (uint8 *)record->packet[buffer];
+            xport_store_u8(p + 3u, 9u);
+            xport_store_u8(p + 7u, 0x2eu);
+            xport_store_u8(p + 12u, u + 1u);
+            xport_store_u8(p + 13u, v + 1u);
+            xport_store_u8(p + 20u, u + width_tex - 1u);
+            xport_store_u8(p + 21u, v + 1u);
+            xport_store_u8(p + 28u, u + 1u);
+            xport_store_u8(p + 29u, v + height_tex - 1u);
+            xport_store_u8(p + 36u, u + width_tex - 1u);
+            xport_store_u8(p + 37u, v + height_tex - 1u);
+            xport_store_u8(p + 4u, 128u);
+            xport_store_u8(p + 5u, 128u);
+            xport_store_u8(p + 6u, 128u);
+            xport_store_le16(p + 22u, texture->tpage);
+            xport_store_le16(p + 14u, texture->clut);
+            record->width = (sint16)(uint16)(width_tex - 2u);
+            record->height = (sint16)(uint16)(height_tex - 2u);
+        }
+    }
+}
+
+
+void flare_sample(void)
+{
+    FUNCTION_MARKER(0x800B3810u, "GAME.BIN");
+    uint32 frame = frame_state.buffer_index, row, column, count = 0u;
+    PSX_RECT rectangle;
+    rectangle.x = 624;
+    rectangle.y = 0;
+    rectangle.w = 16;
+    rectangle.h = 16;
+    if (!flare.valid[frame ^ 1u])
+    {
+        flare.brightness = 0u;
+        return;
+    }
+    StoreImage(&rectangle, (uint32 *)flare.capture);
+    draft_agent3_missing_8003D9AC(0u);
+    for (row = 0u; row < 16u; row += 2u)
+    {
+        for (column = 0u; column < 16u; column += 2u)
+        {
+            if (flare.capture[row + column * 16u] == 65535u)
+                ++count;
+        }
+    }
+    flare.brightness = count * 4u;
+    if (count)
+        DrawOTag(flare.ot[frame_state.buffer_index]);
 }

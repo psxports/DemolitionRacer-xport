@@ -1,21 +1,7 @@
 #include "draft_signatures.h"
 #include <string.h>
 
-#define R32(a) (*(uint32 *)psx_addr((a), 4u))
-#define R16(a) (*(uint16 *)psx_addr((a), 2u))
-#define R8(a) (*(uint8 *)psx_addr((a), 1u))
-
-typedef struct
-{
-    sint32 position[3];
-    sint32 velocity[3];
-    sint16 orientation[4];
-    SVECTOR angular;
-} DEBRIS_STATE;
-
 extern void sub_80035458(const sint16 *first, const sint16 *second, sint16 *output);
-extern void dr_race_normalize(VECTOR *input, SVECTOR *output);
-extern void dr_detached_ground(uint32 object, const sint32 *position, uint32 force);
 
 static uint32 debris_div(uint32 numerator, uint32 denominator)
 {
@@ -190,19 +176,6 @@ static uint32 debris_short_square(const SVECTOR *input)
     return xport_gte_read_data(25u) + xport_gte_read_data(26u) + xport_gte_read_data(27u);
 }
 
-static uint32 debris_sqrt12(uint32 value)
-{
-    uint32 leading = debris_lz(value), even, normalized, table;
-    sint32 shift;
-    if (leading == 32)
-        return 0;
-    even = leading & ~1u;
-    normalized = even >= 24 ? value << ((even - 24) & 31u) : (uint32)((sint32)value >> ((24 - even) & 31u));
-    table = (uint32)(sint32)(sint16)R16(0x800602C0u + (normalized - 64u) * 2u);
-    shift = (19 - (sint32)even) >> 1;
-    return shift < 0 ? table >> ((0u - (uint32)shift) & 31u) : table << ((uint32)shift & 31u);
-}
-
 static void debris_scale_quaternion(uint32 scalar, const sint16 *input, sint16 *output)
 {
     SVECTOR v = {input[0], input[1], input[2], 0};
@@ -237,26 +210,36 @@ static void debris_rotate(const sint16 *q, const SVECTOR *input, SVECTOR *output
     output->vz = v[2];
 }
 
-static void debris_integrate(const DEBRIS_STATE *input, DEBRIS_STATE *output, const sint16 *inertia, const sint16 *inverse_inertia)
+enum
 {
-    uint32 step = R32(0x800BFED8u), shift, speed, linear, angular, position_scale, gravity, index;
+    DEBRIS_STEP = 163,
+    DEBRIS_LINEAR_DRAG = 204,
+    DEBRIS_ANGULAR_DRAG = 204,
+    DEBRIS_RESTITUTION = 4096,
+    /* original gravity vector (0, 4096, 0) scaled by -20 and the Q12 step */
+    DEBRIS_GRAVITY = -20 * DEBRIS_STEP
+};
+
+static void debris_integrate(const DEBRIS_STATE *input, DEBRIS_STATE *output, const sint16 *inertia, const sint16 *inverse_inertia, uint32 step)
+{
+    uint32 shift, speed, linear, angular, position_scale, gravity, index;
     VECTOR v = {input->velocity[0], input->velocity[1], input->velocity[2], 0};
     SVECTOR omega = input->angular, transformed = {0};
     sint16 quaternion[4];
     speed = debris_length_square(input->velocity, &shift);
-    speed = debris_sqrt12(speed) << (shift & 31u);
-    linear = 4096u - (uint32)debris_mul(R32(0x800BFFA0u), (uint32)debris_mul(speed, step, 12), 12);
+    speed = race_sqrt_q12(speed) << (shift & 31u);
+    linear = 4096u - (uint32)debris_mul((uint32)DEBRIS_LINEAR_DRAG, (uint32)debris_mul(speed, step, 12), 12);
     if ((sint32)linear < 2048)
         linear = 2048;
-    angular = 4096u - (uint32)debris_mul(R32(0x800BFEC8u), (uint32)debris_mul(debris_sqrt12(debris_short_square(&omega)), step, 12), 12);
+    angular = 4096u - (uint32)debris_mul((uint32)DEBRIS_ANGULAR_DRAG, (uint32)debris_mul(race_sqrt_q12(debris_short_square(&omega)), step, 12), 12);
     if ((sint32)angular < 2048)
         angular = 2048;
-    position_scale = R32(0x800651C4u) << 3;
-    gravity = R32(0x800BFF90u);
-    if (step != R32(0x800BFED0u))
+    position_scale = race_clock.step << 3;
+    gravity = (uint32)DEBRIS_GRAVITY;
+    if (step != (uint32)DEBRIS_STEP)
     {
-        position_scale = debris_div(position_scale * step, R32(0x800BFED0u));
-        gravity = debris_div(gravity * step, R32(0x800BFED0u));
+        position_scale = debris_div(position_scale * step, (uint32)DEBRIS_STEP);
+        gravity = debris_div(gravity * step, (uint32)DEBRIS_STEP);
     }
     v.vy = (sint32)((uint32)v.vy + gravity);
     debris_scale_long(linear, &v, &v);
@@ -266,7 +249,9 @@ static void debris_integrate(const DEBRIS_STATE *input, DEBRIS_STATE *output, co
     v.vz = (sint32)((uint32)v.vz + (uint32)input->velocity[2]);
     debris_scale_long(position_scale, &v, &v);
     for (index = 0; index < 3; ++index)
+    {
         output->position[index] = (sint32)((uint32)input->position[index] + (uint32)((sint32 *)&v)[index]);
+    }
     if (inertia)
     {
         debris_scale_short(angular, &omega, &omega);
@@ -284,20 +269,22 @@ static void debris_integrate(const DEBRIS_STATE *input, DEBRIS_STATE *output, co
     sub_80035458(input->orientation, (const sint16 *)&output->angular, quaternion);
     debris_scale_quaternion((uint32)((sint32)(step + (step >> 31)) >> 1), quaternion, quaternion);
     for (index = 0; index < 4; ++index)
+    {
         output->orientation[index] = (sint16)((uint16)input->orientation[index] + (uint16)quaternion[index]);
+    }
     debris_normalize_quaternion(output->orientation);
 }
 
-static uint32 debris_contact(uint32 object, const SVECTOR *normal, SVECTOR *point, sint32 *dot_x)
+static uint32 debris_contact(const DEBRIS_PART *part, const SVECTOR *normal, SVECTOR *point, sint32 *dot_x)
 {
-    uint32 shape = R8(object + 157u), code = 0;
-    uint32 x = R32(object + 80u), y = R32(object + 84u), z = R32(object + 88u);
+    uint32 shape = part->shape, code = 0;
+    uint32 x = part->extent[0], y = part->extent[1], z = part->extent[2];
     SVECTOR candidate = {0};
     VECTOR direction = {0};
     uint32 candidate_depth, point_depth;
     if (shape == 1 || shape >= 6)
     {
-        *dot_x = debris_scale_short(0u - (uint32)(sint32)(sint16)R16(object + 96u), normal, point);
+        *dot_x = debris_scale_short(0u - (uint32)(sint32)part->radius, normal, point);
         return 0;
     }
     if (shape == 4)
@@ -313,7 +300,7 @@ static uint32 debris_contact(uint32 object, const SVECTOR *normal, SVECTOR *poin
             candidate.vz = normal->vz;
             direction.vx = normal->vx;
             direction.vz = normal->vz;
-            dr_race_normalize(&direction, &candidate);
+            vector_normalize_short(&direction, &candidate);
             *dot_x = debris_scale_short(0u - x, &candidate, point);
         }
         point->vy = (sint16)(normal->vy > 0 ? 0u - y : y);
@@ -380,52 +367,54 @@ static void debris_rotate_velocity(const DEBRIS_STATE *state, VECTOR *output)
     output->vz = (sint32)((uint32)(sint32)velocity.vz << 8);
 }
 
-void game_8008C864(uint32 object)
+void debris_update_part(DEBRIS_PART *part)
 {
+    FUNCTION_MARKER(0x8008C864u, "GAME.BIN");
     DEBRIS_STATE original, predicted, current;
-    const sint16 *inertia = (const sint16 *)psx_addr(object + 98u, 6u);
-    const sint16 *inverse_inertia = (const sint16 *)psx_addr(object + 106u, 6u);
-    uint32 plane = 0, edge_distance = 0, depth, old_depth, plane_distance, hit_step, full_step, saved_step;
+    const sint16 *inertia = part->inertia;
+    const sint16 *inverse_inertia = part->inverse_inertia;
+    const DEBRIS_PLANE *plane = NULL;
+    uint32 edge_distance = 0, depth, old_depth, plane_distance, hit_step, full_step;
     uint32 index, component, normal_speed, friction, magnitude, scalar, counter;
     sint32 radius, dot_x = 0;
     SVECTOR plane_normal = {0}, body_normal = {0}, point = {0}, cross = {0}, angular = {0}, direction = {0};
     VECTOR body_velocity = {0}, contact_velocity = {0}, normal_velocity = {0}, tangent = {0}, impulse = {0}, torque = {0}, correction = {0};
-    memcpy(psx_addr(object + 20u, 20u), psx_addr(object, 20u), 20u);
-    memcpy(psx_addr(object, 12u), psx_addr(object + 40u, 12u), 12u);
-    memcpy(psx_addr(object + 12u, 8u), psx_addr(object + 64u, 8u), 8u);
-    memcpy(&original, psx_addr(object + 40u, sizeof(original)), sizeof(original));
-    debris_integrate(&original, &predicted, inertia, inverse_inertia);
-    dr_detached_ground(object, predicted.position, 0);
-    radius = (sint16)R16(object + 96u);
-    component = debris_dot((const sint16 *)psx_addr(object + 116u, 6u), predicted.position, &dot_x) - R32(object + 124u);
+    part->older = part->previous;
+    memcpy(part->previous.position, part->motion.position, sizeof(part->previous.position));
+    memcpy(part->previous.orientation, part->motion.orientation, sizeof(part->previous.orientation));
+    original = part->motion;
+    debris_integrate(&original, &predicted, inertia, inverse_inertia, DEBRIS_STEP);
+    debris_update_ground(part, predicted.position, 0);
+    radius = part->radius;
+    component = debris_dot(part->ground.normal, predicted.position, &dot_x) - part->ground.distance;
     if ((sint32)component < radius)
     {
-        counter = R32(object + 148u) + 1u;
+        counter = part->ground_contacts + 1u;
         if ((sint32)counter >= 11)
         {
-            R8(object + 156u) = 3;
+            part->state = DEBRIS_EXPIRED;
             return;
         }
-        R32(object + 148u) = counter;
-        plane = object + 116u;
+        part->ground_contacts = counter;
+        plane = &part->ground;
     }
-    else if (R8(object + 155u))
+    else if (part->has_wall)
     {
-        edge_distance = debris_dot((const sint16 *)psx_addr(object + 132u, 6u), predicted.position, &dot_x) - R32(object + 140u);
+        edge_distance = debris_dot(part->wall.normal, predicted.position, &dot_x) - part->wall.distance;
         if ((sint32)edge_distance < radius)
-            plane = object + 132u;
+            plane = &part->wall;
     }
     if (!plane)
     {
-        memcpy(psx_addr(object + 40u, sizeof(predicted)), &predicted, sizeof(predicted));
+        part->motion = predicted;
         return;
     }
-    memcpy(&plane_normal, psx_addr(plane, 6u), 6u);
+    memcpy(&plane_normal, plane->normal, sizeof(plane->normal));
     debris_rotate(predicted.orientation, &plane_normal, &body_normal);
-    plane_distance = R32(plane + 8u) - debris_dot((const sint16 *)&plane_normal, predicted.position, &dot_x);
-    full_step = R32(0x800BFED0u);
+    plane_distance = plane->distance - debris_dot((const sint16 *)&plane_normal, predicted.position, &dot_x);
+    full_step = (uint32)DEBRIS_STEP;
     hit_step = full_step;
-    (void)debris_contact(object, &body_normal, &point, &dot_x);
+    (void)debris_contact(part, &body_normal, &point, &dot_x);
     depth = debris_short_dot(&body_normal, &point, dot_x) - plane_distance;
     if ((!edge_distance || depth) && (sint32)depth < 0)
     {
@@ -436,7 +425,7 @@ void game_8008C864(uint32 object)
         if ((sint32)normal_speed < 0)
         {
             debris_rotate(original.orientation, &plane_normal, &direction);
-            plane_distance = R32(plane + 8u) - debris_dot((const sint16 *)&plane_normal, original.position, &dot_x);
+            plane_distance = plane->distance - debris_dot((const sint16 *)&plane_normal, original.position, &dot_x);
             old_depth = debris_short_dot(&direction, &point, dot_x) - plane_distance;
             if (old_depth == depth)
                 hit_step = (uint32)((sint32)(full_step + (full_step >> 31)) >> 1);
@@ -446,16 +435,14 @@ void game_8008C864(uint32 object)
                 hit_step = 0;
         }
     }
-    if ((sint32)hit_step < (sint32)R32(0x800BFED0u))
+    if ((sint32)hit_step < DEBRIS_STEP)
     {
-        saved_step = R32(0x800BFED8u);
-        R32(0x800BFED8u) = hit_step;
         if ((sint32)hit_step > 0)
-            debris_integrate(&original, &predicted, inertia, inverse_inertia);
+            debris_integrate(&original, &predicted, inertia, inverse_inertia, hit_step);
         else
             predicted = original;
         debris_rotate(predicted.orientation, &plane_normal, &body_normal);
-        plane_distance = R32(plane + 8u) - debris_dot((const sint16 *)&plane_normal, predicted.position, &dot_x);
+        plane_distance = plane->distance - debris_dot((const sint16 *)&plane_normal, predicted.position, &dot_x);
         angular = predicted.angular;
         debris_cross(&angular, &point, &cross);
         debris_rotate_velocity(&predicted, &body_velocity);
@@ -470,10 +457,10 @@ void game_8008C864(uint32 object)
         tangent.vx = (sint32)((uint32)contact_velocity.vx - (uint32)normal_velocity.vx);
         tangent.vy = (sint32)((uint32)contact_velocity.vy - (uint32)normal_velocity.vy);
         tangent.vz = (sint32)((uint32)contact_velocity.vz - (uint32)normal_velocity.vz);
-        friction = (uint32)debris_mul((uint32)(sint32)(sint16)R16(plane + 12u), normal_speed, 12);
+        friction = (uint32)debris_mul((uint32)(sint32)plane->friction, normal_speed, 12);
         if ((sint32)friction < 0)
             friction = 0u - friction;
-        magnitude = debris_sqrt12(debris_length_square((const sint32 *)&tangent, NULL));
+        magnitude = race_sqrt_q12(debris_length_square((const sint32 *)&tangent, NULL));
         if ((sint32)friction < (sint32)magnitude)
         {
             debris_scale_long(debris_div(friction << 12, magnitude), &tangent, &tangent);
@@ -491,7 +478,7 @@ void game_8008C864(uint32 object)
             correction.vx = direction.vx;
             correction.vy = direction.vy;
             correction.vz = direction.vz;
-            dr_race_normalize(&correction, &direction);
+            vector_normalize_short(&correction, &direction);
             scalar = debris_dot((const sint16 *)&direction, (const sint32 *)&contact_velocity, &dot_x);
             impulse.vx = direction.vx;
             impulse.vy = direction.vy;
@@ -504,7 +491,7 @@ void game_8008C864(uint32 object)
             debris_vector_op(inverse_inertia, &torque, &torque, 0x49E012u);
             debris_vector_op((const sint16 *)&point, &torque, &torque, 0x178000Cu);
             scalar = debris_dot((const sint16 *)&direction, (const sint32 *)&torque, &dot_x) + 4096u;
-            scalar = 0u - debris_div((R32(0x800BFF98u) + 4096u) << 12, scalar);
+            scalar = 0u - debris_div(((uint32)DEBRIS_RESTITUTION + 4096u) << 12, scalar);
             impulse.vx = debris_mul(scalar, (uint32)impulse.vx, 12);
             impulse.vy = debris_mul(scalar, (uint32)impulse.vy, 12);
             impulse.vz = debris_mul(scalar, (uint32)impulse.vz, 12);
@@ -521,11 +508,9 @@ void game_8008C864(uint32 object)
         angular.vx = (sint16)((uint16)angular.vx + ((uint32)torque.vx << 10));
         angular.vy = (sint16)((uint16)angular.vy + ((uint32)torque.vy << 10));
         angular.vz = (sint16)((uint16)angular.vz + ((uint32)torque.vz << 10));
-        R16(object + 78u) = 0;
-        R16(object + 72u) = (uint16)angular.vx;
-        R16(object + 74u) = (uint16)angular.vy;
-        R16(object + 76u) = (uint16)angular.vz;
-        if ((sint16)R16(plane + 14u) && (sint32)debris_length_square(predicted.velocity, NULL) < 4096)
+        angular.pad = 0;
+        part->motion.angular = angular;
+        if (plane->can_stop && (sint32)debris_length_square(predicted.velocity, NULL) < 4096)
         {
             torque.vx = angular.vx;
             torque.vy = angular.vy;
@@ -533,18 +518,14 @@ void game_8008C864(uint32 object)
             debris_vector_op(inertia, &torque, &torque, 0x49E012u);
             if ((sint32)debris_dot((const sint16 *)&angular, (const sint32 *)&torque, &dot_x) < 4096)
             {
-                R8(object + 156u) = 3;
-                R32(0x800BFED8u) = saved_step;
+                part->state = DEBRIS_EXPIRED;
                 return;
             }
         }
-        R32(0x800BFED8u) = saved_step - hit_step;
-        memcpy(psx_addr(object + 40u, 12u), predicted.position, 12u);
-        memcpy(psx_addr(object + 52u, 12u), predicted.velocity, 12u);
-        memcpy(psx_addr(object + 64u, 8u), predicted.orientation, 8u);
-        memcpy(&current, psx_addr(object + 40u, sizeof(current)), sizeof(current));
-        debris_integrate(&current, &predicted, inertia, inverse_inertia);
-        R32(0x800BFED8u) = saved_step;
+        current = predicted;
+        current.angular = angular;
+        part->motion = current;
+        debris_integrate(&current, &predicted, inertia, inverse_inertia, full_step - hit_step);
     }
     else if ((sint32)depth < 0)
     {
@@ -553,8 +534,10 @@ void game_8008C864(uint32 object)
         correction.vz = plane_normal.vz;
         debris_scale_long((uint32)((sint32)depth >> 8), &correction, &correction);
         for (index = 0; index < 3; ++index)
+        {
             predicted.position[index] = (sint32)((uint32)predicted.position[index] - (uint32)((sint32 *)&correction)[index]);
+        }
     }
-    memcpy(psx_addr(object + 40u, sizeof(predicted)), &predicted, sizeof(predicted));
+    part->motion = predicted;
     (void)plane_distance;
 }

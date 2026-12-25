@@ -5,10 +5,7 @@
 
 extern sint32 draft_agent3_missing_800437EC(uint32 angle);
 extern sint32 draft_agent3_missing_8004388C(uint32 angle);
-extern uint32 sub_8001ED2C(uint32, uint32, uint32, sint32, uint32, uint32);
-void game_800BC824(uint32 model, uint32 angles, uint32 velocity, uint32 flags);
-void game_800BB800(uint32 kind, uint32 origin, uint32 angles, uint32 velocity, uint32 vertex0, uint32 vertex1, uint32 vertex2, uint32 vertex3, uint32 packet_a, uint32 packet_b, uint32 flags);
-static void effect_polygon(uint32 kind, uint32 origin, uint32 angles, uint32 velocity, uint32 vertex0, uint32 vertex1, uint32 vertex2, uint32 vertex3, uint32 packet_a, uint32 packet_b, uint32 flags, const VECTOR *native_velocity);
+static void effect_polygon(uint32 kind, const sint32 origin[3], const sint16 angles[3], const sint32 velocity[3], const uint8 *const vertex[4], const uint8 *packet_a, const uint8 *packet_b, uint32 flags);
 
 static sint32 collision_add(sint32 a, sint32 b)
 {
@@ -44,48 +41,51 @@ static sint32 collision_div(sint32 value, sint32 divisor)
 
 static sint32 collision_rotation_divisor(sint32 value)
 {
-    sint32 high = (sint32)(((int64_t)value * 0x0C907DA5) >> 32);
+    sint32 high = (sint32)(((sint64)value * 0x0C907DA5) >> 32);
     return collision_sub(high >> 5, value >> 31);
 }
 
-void game_800AE184(uint32 object, sint32 impulse, uint32 flags)
+void object_impact_effects(SCENE_OBJECT *entry, sint32 impulse, uint32 flags)
 {
-    uint32 material = r_u8(object + 0x124u) >> 4;
+    FUNCTION_MARKER(0x800AE184u, "GAME.BIN");
+    static const uint8 material_sound[16] = {15, 28, 28, 27, 11, 27, 34, 34, 34, 18, 15, 15, 0, 255, 2, 255};
+    uint32 material = entry->kind >> 4;
     sint32 magnitude = impulse < 0 ? (sint32)(0u - (uint32)impulse) : impulse;
     sint32 volume = (sint32)((uint32)magnitude << 7);
-    uint32 sound = r_u8(0x800BF038u + material);
+    uint32 sound = material_sound[material];
     if (material >= 6u || volume > 4096)
         volume = 4096;
-    sub_8001ED2C(sound, 0xFFFFFFFFu, (uint32)volume, 4096, object + 12u, 0u);
-    if (magnitude >= 49 && material < 6u && (r_u8(object + 0x128u) & 8u))
+    audio_play_sound(sound, 0xFFFFFFFFu, (uint32)volume, 4096, entry->position, NULL);
+    if (magnitude >= 49 && material < 6u && (entry->behavior & 8u))
     {
-        game_800BC824(r_u32(object + 0x78u), object + 0x60u, object + 0x18u, flags);
-        if (!r_u8(object + 0x12Bu))
-            w_u8(object + 0x12Bu, 4u);
+        scene_emit_fragments(&entry->model, entry->rotation, entry->velocity, flags);
+        if (!entry->release_ticks)
+            entry->release_ticks = 4u;
     }
 }
 
-void game_800AAA94(uint32 object, uint32 position, sint32 angle, sint32 penetration)
+void scene_wall_impulse(SCENE_OBJECT *entry, const sint32 position[3], sint32 angle, sint32 penetration)
 {
+    FUNCTION_MARKER(0x800AAA94u, "GAME.BIN");
     sint32 cosine = draft_agent3_missing_800437EC((uint32)angle);
     sint32 sine = draft_agent3_missing_8004388C((uint32)angle);
     sint32 vx, vz, rotation, along_product, along, tangent, lever, incoming, mass, mass_scale;
     sint32 impulse, rotation_delta, new_tangent, new_along, term, reduction;
     penetration = collision_sub(penetration, 4);
-    vx = (sint32)r_u32(object + 24u);
-    vz = (sint32)r_u32(object + 32u);
-    rotation = (sint32)r_u32(object + 108u);
-    w_u32(object + 12u, r_u32(object + 12u) + (uint32)collision_truncate(collision_mul((sint32)(0u - (uint32)penetration), sine), 4u));
-    w_u32(object + 20u, r_u32(object + 20u) + (uint32)collision_truncate(collision_mul(penetration, cosine), 4u));
+    vx = entry->velocity[0];
+    vz = entry->velocity[2];
+    rotation = entry->angular_velocity[1];
+    entry->position[0] = (sint32)((uint32)entry->position[0] + (uint32)collision_truncate(collision_mul((sint32)(0u - (uint32)penetration), sine), 4u));
+    entry->position[2] = (sint32)((uint32)entry->position[2] + (uint32)collision_truncate(collision_mul(penetration, cosine), 4u));
     along_product = collision_add(collision_mul(vx, cosine), collision_mul(vz, sine));
     along = collision_truncate(along_product, 12u);
     tangent = collision_truncate(collision_sub(collision_mul(vz, cosine), collision_mul(vx, sine)), 12u);
     /* Position may alias the object and must be reread after the two position writes */
-    lever = collision_truncate(collision_add(collision_mul(collision_sub((sint32)r_u32(object + 12u), (sint32)r_u32(position)) >> 8, cosine), collision_mul(collision_sub((sint32)r_u32(object + 20u), (sint32)r_u32(position + 8u)) >> 8, sine)), 12u);
+    lever = collision_truncate(collision_add(collision_mul(collision_sub(entry->position[0], position[0]) >> 8, cosine), collision_mul(collision_sub(entry->position[2], position[2]) >> 8, sine)), 12u);
     incoming = collision_add(tangent, collision_mul(lever, collision_rotation_divisor(rotation)));
     if (incoming < 0)
         return;
-    mass = (sint32)r_u32(0x800BE968u);
+    mass = WALL_COLLISION_MASS;
     mass_scale = collision_truncate((sint32)((uint32)collision_mul(collision_truncate(mass, 8u), 17) << 8), 12u);
     impulse = collision_div(collision_mul((sint32)(0u - (uint32)mass_scale), incoming), collision_truncate(collision_add(mass, collision_mul(lever, lever)), 8u));
     rotation_delta = collision_div(collision_mul(impulse, lever), collision_rotation_divisor(mass));
@@ -109,62 +109,58 @@ void game_800AAA94(uint32 object, uint32 position, sint32 angle, sint32 penetrat
         if (new_along > 0)
             new_along = 0;
     }
-    w_u32(object + 108u, (uint32)collision_add(rotation, rotation_delta));
-    w_u32(object + 24u, (uint32)collision_truncate(collision_sub(collision_mul(new_along, cosine), collision_mul(new_tangent, sine)), 12u));
-    w_u32(object + 32u, (uint32)collision_truncate(collision_add(collision_mul(new_tangent, cosine), collision_mul(new_along, sine)), 12u));
-    game_800AE184(object, impulse >> 10, 0u);
+    entry->angular_velocity[1] = collision_add(rotation, rotation_delta);
+    entry->velocity[0] = collision_truncate(collision_sub(collision_mul(new_along, cosine), collision_mul(new_tangent, sine)), 12u);
+    entry->velocity[2] = collision_truncate(collision_add(collision_mul(new_tangent, cosine), collision_mul(new_along, sine)), 12u);
+    object_impact_effects(entry, impulse >> 10, 0u);
 }
 
-static void effect_model(uint32 model, uint32 angles, uint32 velocity, uint32 flags, const VECTOR *native_velocity)
+void scene_emit_fragments(const STREAM_BUFFER *model, const sint16 angles[3], const sint32 velocity[3], uint32 flags)
 {
-    uint32 stream = model + r_u32(model + 48u), vertices = model + r_u32(model + 44u);
-    uint32 packet_a = model + r_u32(model + 52u), packet_b = model + r_u32(model + 56u);
-    while (r_u8(stream + 3u))
+    FUNCTION_MARKER(0x800BC824u, "GAME.BIN");
+    const MODEL_HEADER *header = (const MODEL_HEADER *)model->data;
+    sint32 origin[3] = {header->pos.x, header->pos.y, header->pos.z};
+    uint32 group = header->groups_offset;
+    uint32 first = header->packet_offset[0], second = header->packet_offset[1], used = 0u;
+    if (header->vertices_offset < sizeof(*header) || group < header->vertices_offset ||
+        header->vertex_count > (group - header->vertices_offset) / sizeof(SVECTOR) ||
+        group > first || first > second || second > model->bytes || second - first > model->bytes - second)
+        abort();
+    for (;;)
     {
-        uint32 kind = r_u8(stream + 2u);
-        sint32 count = (sint16)r_u16(stream), index;
-        stream += 4u;
-        if (kind <= 3u)
-            for (index = 0; index < count; ++index)
+        uint32 kind, count, stride, packet_bytes, index;
+        if (first - group < 4u)
+            abort();
+        if (!model->data[group + 3u])
+            return;
+        kind = model->data[group + 2u];
+        count = xport_load_le16(model->data + group);
+        group += 4u;
+        if (kind > 3u || count > 32767u)
+            abort();
+        stride = kind < 2u ? 20u : kind == 2u ? 44u : 56u;
+        packet_bytes = kind == 0u ? 32u : kind == 3u ? 52u : 40u;
+        if (count > (first - group) / stride || count > (second - first - used) / packet_bytes)
+            abort();
+        for (index = 0; index < count; ++index)
+        {
+            const uint8 *vertex[4] = {NULL};
+            uint32 i, vertex_count = (kind & 1u) ? 4u : 3u;
+            for (i = 0u; i < vertex_count; ++i)
             {
-                uint32 vertex[4] = {0}, i, vertex_count = (kind & 1u) ? 4u : 3u;
-                uint32 stride = kind < 2u ? 20u : kind == 2u ? 44u : 56u;
-                uint32 packet_bytes = kind == 0u ? 32u : kind == 3u ? 52u : 40u;
-                for (i = 0u; i < vertex_count; ++i)
-                    vertex[i] = vertices + (uint32)(sint32)(sint16)r_u16(stream + i * 2u) * 8u;
-                stream += stride;
-                effect_polygon(kind, model + 16u, angles, velocity, vertex[0], vertex[1], vertex[2], vertex[3], packet_a, packet_b, flags, native_velocity);
-                packet_a += packet_bytes;
-                packet_b += packet_bytes;
+                sint16 id = (sint16)xport_load_le16(model->data + group + i * 2u);
+                if (id < 0 || id >= header->vertex_count)
+                    abort();
+                vertex[i] = model->data + header->vertices_offset + (uint32)id * sizeof(SVECTOR);
             }
+            group += stride;
+            effect_polygon(kind, origin, angles, velocity, vertex, model->data + first + used, model->data + second + used, flags);
+            used += packet_bytes;
+        }
     }
 }
 
-void game_800BC824(uint32 model, uint32 angles, uint32 velocity, uint32 flags)
-{
-    effect_model(model, angles, velocity, flags, NULL);
-}
-
-void dr_effect_model_native(uint32 model, uint32 angles, const VECTOR *velocity, sint32 flags)
-{
-    effect_model(model, angles, 0, (uint32)flags, velocity);
-}
-
-static void effect_copy_words(uint32 destination, uint32 source, uint32 bytes)
-{
-    uint32 offset;
-    for (offset = 0u; offset < bytes; offset += 16u)
-    {
-        uint32 count = bytes - offset >= 16u ? 4u : (bytes - offset) / 4u;
-        uint32 words[4], i;
-        for (i = 0u; i < count; ++i)
-            words[i] = r_u32(source + offset + i * 4u);
-        for (i = 0u; i < count; ++i)
-            w_u32(destination + offset + i * 4u, words[i]);
-    }
-}
-
-static void effect_rotate_vertex(const MATRIX *matrix, uint32 vertex)
+static void effect_rotate_vertex(const MATRIX *matrix, sint16 vertex[4])
 {
     uint32 i;
     const uint8 *bytes = (const uint8 *)matrix;
@@ -173,66 +169,66 @@ static void effect_rotate_vertex(const MATRIX *matrix, uint32 vertex)
         uint32 value = (uint32)bytes[i * 4u] | ((uint32)bytes[i * 4u + 1u] << 8) | ((uint32)bytes[i * 4u + 2u] << 16) | ((uint32)bytes[i * 4u + 3u] << 24);
         xport_gte_write_control(i, value);
     }
-    xport_gte_write_data(0u, r_u32(vertex));
-    xport_gte_write_data(1u, r_u32(vertex + 4u));
+    xport_gte_write_data(0u, (uint16)vertex[0] | ((uint32)(uint16)vertex[1] << 16));
+    xport_gte_write_data(1u, (uint16)vertex[2] | ((uint32)(uint16)vertex[3] << 16));
     xport_gte_execute(0x486012u);
     for (i = 0u; i < 3u; ++i)
-        w_u16(vertex + i * 2u, (uint16)xport_gte_read_data(9u + i));
+    {
+        vertex[i] = (sint16)xport_gte_read_data(9u + i);
+    }
 }
 
-static void effect_polygon(uint32 kind, uint32 origin, uint32 angles, uint32 velocity, uint32 vertex0, uint32 vertex1, uint32 vertex2, uint32 vertex3, uint32 packet_a, uint32 packet_b, uint32 flags, const VECTOR *native_velocity)
+static void effect_polygon(uint32 kind, const sint32 origin[3], const sint16 angles[3], const sint32 velocity[3], const uint8 *const vertex[4], const uint8 *packet_a, const uint8 *packet_b, uint32 flags)
 {
-    MATRIX matrix;
-    sint32 center[4];
-    uint32 vertex[4] = {vertex0, vertex1, vertex2, vertex3};
-    uint32 effect, i, j, count = (kind & 255u) == 1u || (kind & 255u) == 3u ? 4u : 3u;
+    FUNCTION_MARKER(0x800BB800u, "GAME.BIN");
+    MATRIX matrix = {0};
+    sint32 center[3] = {0};
+    uint32 i, j, count = (kind & 1u) ? 4u : 3u;
     sint32 random, largest = 0;
-    uint8 *matrix_bytes = (uint8 *)&matrix;
-    for (i = 0u; i < 32u; ++i)
-        matrix_bytes[i] = r_u8(0x8008BF58u + i);
-    for (i = 0u; i < 4u; ++i)
-        center[i] = (sint32)r_u32(0x8008BF78u + i * 4u);
-    effect = r_u32(0x800C89E8u);
-    if (effect == 0x800C89E8u)
+    SCENE_FRAGMENT *effect = fragments.available;
+    if (!effect)
         return;
-    w_u32(0x800C89E8u, r_u32(effect));
-    w_u32(r_u32(effect) + 4u, 0x800C89E8u);
-    w_u32(effect + 4u, 0x800C8AB4u);
-    w_u32(effect, r_u32(0x800C8AB4u));
-    w_u32(r_u32(0x800C8AB4u) + 4u, effect);
-    w_u32(0x800C8AB4u, effect);
+    fragments.available = effect->next;
+    effect->next = fragments.active;
+    fragments.active = effect;
+    matrix.m[0][0] = matrix.m[1][1] = matrix.m[2][2] = 4096;
     random = (sint32)randPSX();
-    w_u32(effect + 96u, flags);
-    w_u32(effect + 92u, 0u);
-    w_u16(effect + 24u, 0u);
-    w_u16(effect + 26u, 0u);
-    w_u16(effect + 28u, 0u);
-    w_u8(effect + 8u, (uint8)(random % 30 + 30));
+    effect->floor_height = (sint32)flags;
+    effect->age = 0u;
+    effect->ticks = (uint8)(random % 30 + 30);
     for (i = 0u; i < 3u; ++i)
     {
         random = (sint32)randPSX();
-        w_u16(effect + 32u + i * 2u, (uint16)(32 - random % 64));
+        effect->rotation[i] = 0;
+        effect->spin[i] = (sint16)(32 - random % 64);
     }
     for (i = 0u; i < count; ++i)
     {
-        uint32 words[2] = {r_u32(vertex[i]), r_u32(vertex[i] + 4u)};
-        w_u32(effect + 60u + i * 8u, words[0]);
-        w_u32(effect + 64u + i * 8u, words[1]);
+        for (j = 0u; j < 4u; ++j)
+        {
+            effect->vertices[i][j] = (sint16)xport_load_le16(vertex[i] + j * 2u);
+        }
     }
     if (angles)
     {
-        sub_8003C960((sint16 *)&matrix, (const sint16 *)psx_addr(angles, 6u));
+        sub_8003C960((sint16 *)&matrix, angles);
         for (i = 0u; i < count; ++i)
-            effect_rotate_vertex(&matrix, effect + 60u + i * 8u);
+        {
+            effect_rotate_vertex(&matrix, effect->vertices[i]);
+        }
     }
     for (i = 0u; i < count; ++i)
+    {
         for (j = 0u; j < 3u; ++j)
-            center[j] = collision_add(center[j], (sint16)r_u16(effect + 60u + i * 8u + j * 2u));
+        {
+            center[j] = collision_add(center[j], effect->vertices[i][j]);
+        }
+    }
     for (j = 0u; j < 3u; ++j)
     {
         sint32 magnitude;
         center[j] = collision_div(center[j], (sint32)count);
-        w_u16(effect + 52u + j * 2u, (uint16)center[j]);
+        effect->velocity[j] = (sint16)center[j];
         magnitude = (sint16)center[j];
         if (magnitude < 0)
             magnitude = -magnitude;
@@ -240,31 +236,35 @@ static void effect_polygon(uint32 kind, uint32 origin, uint32 angles, uint32 vel
             largest = magnitude;
     }
     for (j = 0u; j < 3u; ++j)
-        w_u16(effect + 52u + j * 2u, (uint16)collision_div((sint16)r_u16(effect + 52u + j * 2u) * 32, largest));
-    if (velocity || native_velocity)
+    {
+        effect->velocity[j] = (sint16)collision_div(effect->velocity[j] * 32, largest);
+    }
+    if (velocity)
         for (j = 0; j < 3; ++j)
         {
-            sint32 input = native_velocity ? (j == 0 ? native_velocity->vx : j == 1 ? native_velocity->vy : native_velocity->vz) : r_s32(velocity + j * 4);
-            w_u16(effect + 52 + j * 2, (uint16)(r_u16(effect + 52 + j * 2) + (input >> 8)));
+            sint32 input = velocity[j];
+            effect->velocity[j] = (sint16)(effect->velocity[j] + (input >> 8));
         }
     for (j = 0u; j < 3u; ++j)
-        w_u32(effect + 40u + j * 4u, ((uint32)center[j] << 8) + r_u32(origin + j * 4u));
-    for (i = 0u; i < count; ++i)
-        for (j = 0u; j < 3u; ++j)
-            w_u16(effect + 60u + i * 8u + j * 2u, (uint16)(r_u16(effect + 60u + i * 8u + j * 2u) - (uint32)center[j]));
-    w_u32(effect + 12u, 0u);
-    w_u32(effect + 16u, 0u);
-    w_u32(effect + 20u, 0u);
-    if ((kind & 255u) <= 3u)
     {
-        uint32 bytes = (kind & 255u) == 0u ? 32u : (kind & 255u) == 3u ? 52u : 40u;
-        w_u8(effect + 9u, (uint8)kind);
-        effect_copy_words(effect + 100u, packet_a, bytes);
-        effect_copy_words(effect + 100u + bytes, packet_b, bytes);
+        effect->origin[j] = ((uint32)center[j] << 8) + (uint32)origin[j];
+        effect->displacement[j] = 0u;
     }
-}
-
-void game_800BB800(uint32 kind, uint32 origin, uint32 angles, uint32 velocity, uint32 vertex0, uint32 vertex1, uint32 vertex2, uint32 vertex3, uint32 packet_a, uint32 packet_b, uint32 flags)
-{
-    effect_polygon(kind, origin, angles, velocity, vertex0, vertex1, vertex2, vertex3, packet_a, packet_b, flags, NULL);
+    for (i = 0u; i < count; ++i)
+    {
+        for (j = 0u; j < 3u; ++j)
+        {
+            effect->vertices[i][j] = (sint16)(effect->vertices[i][j] - center[j]);
+        }
+    }
+    effect->kind = (uint8)kind;
+    uint32 words = kind == 0u ? 8u : kind == 3u ? 13u : 10u;
+    for (i = 0; i < words; ++i)
+    {
+        effect->packets[0][i] = xport_load_le32(packet_a + i * 4u);
+    }
+    for (i = 0; i < words; ++i)
+    {
+        effect->packets[1][i] = xport_load_le32(packet_b + i * 4u);
+    }
 }

@@ -3,9 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern void pres_80093910(uint32 style);
-extern void pres_80093008(uint32 font, sint32 x, sint32 y, uint32 text);
-extern void dr_pres_text_native(uint32 font, sint32 x, sint32 y, const char *text);
+extern void menu_font_set_color(uint32 style);
+extern void menu_text_draw(uint32 font, sint32 x, sint32 y, const char *text);
 
 /* These initializers are original JR RA and NOP leaves */
 void pres_80094144(void)
@@ -39,9 +38,9 @@ void pres_800983FC(uint32 object)
 void pres_8009414C(uint32 object)
 {
     uint32 language;
-    if (!(r_u16(0x80065524u) & 0x4000u))
+    if (!(pad_inputs[0].pressed & 0x4000u))
         return;
-    w_u32(0x800ABB20u, 1u);
+    menu_flow.action = 1u;
     if (object == 0x800A31E8u)
         language = 0u;
     else if (object == 0x800A3220u)
@@ -56,28 +55,28 @@ void pres_8009414C(uint32 object)
         language = ~0u;
     if (language != ~0u)
     {
-        w_u32(0x80064B8Cu, language);
-        w_u32(0x80059748u, language);
+        game_settings.language = language;
+        game_selection.language = language;
     }
     sub_8001D01C(0u);
-    w_u32(0x800ABB58u, 4u);
-    w_u32(0x800ABB30u, 0u);
+    menu_flow.route = 4u;
+    menu_flow.next_scr = 0u;
     w_u32(0x80064BE4u, 1u);
 }
 
 void pres_80094240(uint32 object)
 {
-    uint32 buttons = r_u16(0x80065524u), menu;
+    uint32 buttons = pad_inputs[0].pressed, menu;
     if (buttons & 0x1000u)
     {
-        w_u32(0x800ABB20u, 3u);
-        w_u32(0x800ABB30u, 0u);
+        menu_flow.action = 3u;
+        menu_flow.next_scr = 0u;
         sub_8001D01C(3u);
         return;
     }
-    if (!(buttons & 0x4008u) || r_u32(0x800ABB48u))
+    if (!(buttons & 0x4008u) || menu_flow.anim_phase)
         return;
-    w_u32(0x800ABB20u, 1u);
+    menu_flow.action = 1u;
     if (object == 0x800A35A0u)
         menu = 5u;
     else if (object == 0x800A3548u)
@@ -93,54 +92,53 @@ void pres_80094240(uint32 object)
     else
         menu = ~0u;
     if (menu != ~0u)
-        w_u32(0x800ABB30u, menu);
+        menu_flow.next_scr = menu;
     sub_8001D01C(0u);
 }
 
 void pres_80097494(uint32 object)
 {
-    if (r_u16(0x80065524u) & 0x1000u)
+    if (pad_inputs[0].pressed & 0x1000u)
     {
         sub_8001D01C(3u);
-        w_u32(0x800ABB20u, 3u);
-        w_u32(0x800ABB30u, 2u);
+        menu_flow.action = 3u;
+        menu_flow.next_scr = 2u;
     }
-    if (r_u16(0x80065524u) & 0x4000u)
+    if (pad_inputs[0].pressed & 0x4000u)
     {
         sub_8001D01C(0u);
         if (object == 0x800A5674u)
         {
             w_u32(0x80064BE8u, 1u);
-            w_u32(0x800ABB48u, 1u);
-            w_u32(0x800ABB20u, 7u);
+            menu_flow.anim_phase = 1u;
+            menu_flow.action = 7u;
         }
     }
 }
 
 void pres_800991E4(uint32 object)
 {
-    uint32 buttons = r_u16(0x80065524u);
+    uint32 buttons = pad_inputs[0].pressed;
     if (buttons & 0x1000u)
     {
         sub_8001D01C(3u);
-        w_u32(0x800ABB30u, 12u);
-        w_u32(0x800ABB20u, 3u);
+        menu_flow.next_scr = 12u;
+        menu_flow.action = 3u;
     }
     else if (buttons & 0x4008u)
     {
         sub_8001D01C(0u);
-        w_u32(0x800ABB20u, 7u);
-        w_u32(0x800ABB30u, 3u);
+        menu_flow.action = 7u;
+        menu_flow.next_scr = 3u;
         sub_8001D01C(1u);
     }
 }
 
-extern uint32 pres_8009017C(void);
 
 void pres_8009B278(uint32 object)
 {
-    if (pres_8009017C())
-        w_u32(0x800ABB30u, 2u);
+    if (records_menu_update())
+        menu_flow.next_scr = 2u;
 }
 
 static uint32 pres_calibration_detect(uint32 port)
@@ -159,150 +157,124 @@ static uint32 pres_calibration_detect(uint32 port)
     return PadInfoMode((sint32)(port << 4), 2, 0) != 0;
 }
 
+static PAD_SETTINGS calibration_backup[2];
+static sint16 calibration_done;
+
 static void pres_calibration_initialize(void)
 {
-    uint32 index;
-    w_u16(0x800AB730, 0);
-    w_u16(0x8005A9AA, 0);
-    w_u16(0x8005A9CE, 0);
-    w_u16(0x8005A990, pres_calibration_detect(0));
-    w_u16(0x8005A9B4, pres_calibration_detect(1));
-    for (index = 0; index < 36; index += 16)
-    {
-        uint32 a = r_u32(0x8005A990 + index);
-        if (index == 32)
-            w_u32(0x80078AF0 + index, a);
-        else
-        {
-            uint32 b = r_u32(0x8005A994 + index);
-            uint32 c = r_u32(0x8005A998 + index);
-            uint32 d = r_u32(0x8005A99C + index);
-            w_u32(0x80078AF0 + index, a);
-            w_u32(0x80078AF4 + index, b);
-            w_u32(0x80078AF8 + index, c);
-            w_u32(0x80078AFC + index, d);
-        }
-    }
-    for (index = 0; index < 36; index += 16)
-    {
-        uint32 a = r_u32(0x8005A9B4 + index);
-        if (index == 32)
-            w_u32(0x80078B14 + index, a);
-        else
-        {
-            uint32 b = r_u32(0x8005A9B8 + index);
-            uint32 c = r_u32(0x8005A9BC + index);
-            uint32 d = r_u32(0x8005A9C0 + index);
-            w_u32(0x80078B14 + index, a);
-            w_u32(0x80078B18 + index, b);
-            w_u32(0x80078B1C + index, c);
-            w_u32(0x80078B20 + index, d);
-        }
-    }
+    calibration_done = 0;
+    pad_settings[0].stage = 0;
+    pad_settings[1].stage = 0;
+    pad_settings[0].mode_available = (sint16)pres_calibration_detect(0);
+    pad_settings[1].mode_available = (sint16)pres_calibration_detect(1);
+    calibration_backup[0] = pad_settings[0];
+    calibration_backup[1] = pad_settings[1];
 }
 
-void pres_8008B9C8(uint32 port)
+static void calibration_refresh_type(uint32 port)
 {
-    uint32 type_address = 0x80065538 + port * 4;
-    uint32 record = 0x8005A990 + port * 36;
-    uint32 kind = r_u32(type_address), detected;
-    if ((kind == 0x5000 || kind == 0x7000 || kind == 0x4000 || kind == 0x2000) && kind != r_u32(record + 12))
+    FUNCTION_MARKER(0x8008B9C8u, "PRES.BIN");
+    const uint32 *type_address = &pad_inputs[port].type;
+    PAD_SETTINGS *cfg = pad_settings + port;
+    uint32 kind = *type_address, detected;
+    if ((kind == 0x5000 || kind == 0x7000 || kind == 0x4000 || kind == 0x2000) && kind != cfg->preset_pad_type)
     {
         draft_agent1_missing_diagnostic("%s", (const char *)psx_addr(0x800A1C34, 0));
-        kind = r_u32(type_address);
-        w_u16(record + 18, 4);
-        w_u16(record + 20, 4);
-        w_u16(record + 22, 1);
-        w_u16(record + 28, 128);
-        w_u16(record + 16, 0);
-        w_u16(record + 26, 0);
-        w_u16(record + 30, 0);
-        w_u16(record + 32, 255);
-        w_u32(record + 12, kind);
+        kind = *type_address;
+        (cfg->deadzone = (sint16)(uint16)(4));
+        (cfg->sensitivity = (sint16)(uint16)(4));
+        (cfg->vibration = (sint16)(uint16)(1));
+        (cfg->axis_center = (sint16)(uint16)(128));
+        (cfg->preset = (sint16)(uint16)(0));
+        (cfg->stage = (sint16)(uint16)(0));
+        (cfg->axis_min = (sint16)(uint16)(0));
+        (cfg->axis_max = (sint16)(uint16)(255));
+        (cfg->preset_pad_type = (kind));
     }
-    kind = r_u32(type_address);
-    if (kind == r_u32(record + 8))
+    kind = *type_address;
+    if (kind == cfg->detected_pad_type)
         return;
-    w_u32(record + 4, kind);
+    (cfg->pad_type = (kind));
     detected = pres_calibration_detect(port);
-    kind = r_u32(type_address);
-    w_u16(record, detected);
-    w_u32(record + 8, kind);
-    kind = r_u32(record + 4);
+    kind = *type_address;
+    (cfg->mode_available = (sint16)(uint16)(detected));
+    (cfg->detected_pad_type = (kind));
+    kind = cfg->pad_type;
     if (kind != 0x2000 && kind != 0x7000 && kind != 0x5000)
-        w_u16(record + 26, 0);
+        (cfg->stage = (sint16)(uint16)(0));
 }
 
-void pres_8008D274(uint32 port)
+static void calibration_digital_input(uint32 port)
 {
+    FUNCTION_MARKER(0x8008D274u, "PRES.BIN");
     sint32 limit = (sint16)port == 0 ? 2 : 1;
-    uint32 record = 0x8005A990 + (uint32)(sint32)(sint16)port * 36;
-    uint32 buttons = 0x80065524 + (uint32)(sint32)(sint16)port * 2;
-    if (!r_s16(record))
+    PAD_SETTINGS *cfg = pad_settings + (sint16)port;
+    const uint16 *buttons = &pad_inputs[(sint16)port].pressed;
+    if (!cfg->mode_available)
         --limit;
-    if ((r_u16(buttons) & 0x10) && r_s16(record + 24) > 0)
+    if ((*buttons & 0x10) && cfg->sel_row > 0)
     {
-        w_u16(record + 24, r_u16(record + 24) - 1);
+        (cfg->sel_row = (sint16)(uint16)(((uint16)cfg->sel_row) - 1));
         sub_8001D01C(2);
     }
-    if ((r_u16(buttons) & 0x40) && r_s16(record + 24) < limit)
+    if ((*buttons & 0x40) && cfg->sel_row < limit)
     {
-        w_u16(record + 24, r_u16(record + 24) + 1);
+        (cfg->sel_row = (sint16)(uint16)(((uint16)cfg->sel_row) + 1));
         sub_8001D01C(2);
     }
-    if (r_s16(record + 24) < 0)
-        w_u16(record + 24, 0);
-    if (r_s16(record + 24) > limit)
-        w_u16(record + 24, (uint32)limit);
-    if (r_u16(buttons) & 0x20)
+    if (cfg->sel_row < 0)
+        (cfg->sel_row = (sint16)(uint16)(0));
+    if (cfg->sel_row > limit)
+        (cfg->sel_row = (sint16)(uint16)((uint32)limit));
+    if (*buttons & 0x20)
     {
-        if (r_s16(record) == 1)
+        if (cfg->mode_available == 1)
         {
-            if (!r_s16(record + 24) && r_s16(record + 22) != 1)
+            if (!cfg->sel_row && cfg->vibration != 1)
             {
-                w_u16(record + 22, r_u16(record + 22) + 1);
+                (cfg->vibration = (sint16)(uint16)(((uint16)cfg->vibration) + 1));
                 sub_8001D01C(2);
             }
-            if (r_s16(record + 24) == 1 && r_s16(record + 16) < 4)
+            if (cfg->sel_row == 1 && cfg->preset < 4)
             {
-                w_u16(record + 16, r_u16(record + 16) + 1);
+                (cfg->preset = (sint16)(uint16)(((uint16)cfg->preset) + 1));
                 sub_8001D01C(2);
             }
         }
-        else if (!r_s16(record + 24) && r_s16(record + 16) < 4)
+        else if (!cfg->sel_row && cfg->preset < 4)
         {
-            w_u16(record + 16, r_u16(record + 16) + 1);
+            (cfg->preset = (sint16)(uint16)(((uint16)cfg->preset) + 1));
             sub_8001D01C(2);
         }
     }
-    if (r_u16(buttons) & 0x80)
+    if (*buttons & 0x80)
     {
-        if (r_s16(record) == 1)
+        if (cfg->mode_available == 1)
         {
-            if (!r_s16(record + 24) && r_s16(record + 22))
+            if (!cfg->sel_row && cfg->vibration)
             {
-                w_u16(record + 22, r_u16(record + 22) - 1);
+                (cfg->vibration = (sint16)(uint16)(((uint16)cfg->vibration) - 1));
                 sub_8001D01C(2);
             }
-            if (r_s16(record + 24) == 1 && r_s16(record + 16) > 0)
+            if (cfg->sel_row == 1 && cfg->preset > 0)
             {
-                w_u16(record + 16, r_u16(record + 16) - 1);
+                (cfg->preset = (sint16)(uint16)(((uint16)cfg->preset) - 1));
                 sub_8001D01C(2);
             }
         }
-        else if (!r_s16(record + 24) && r_s16(record + 16) > 0)
+        else if (!cfg->sel_row && cfg->preset > 0)
         {
-            w_u16(record + 16, r_u16(record + 16) - 1);
+            (cfg->preset = (sint16)(uint16)(((uint16)cfg->preset) - 1));
             sub_8001D01C(2);
         }
     }
-    if (r_s16(record + 24) == limit && (r_u16(buttons) & 0x4000))
-        w_u16(0x800AB730, 1);
+    if (cfg->sel_row == limit && (*buttons & 0x4000))
+        (calibration_done = 1);
 }
 
 static uint32 pres_calibration_message(uint32 table)
 {
-    return r_u32(table + r_u32(0x80064B8C) * 4);
+    return r_u32(table + game_settings.language * 4);
 }
 
 static uint32 pres_calibration_label(sint32 index)
@@ -314,65 +286,71 @@ static sint32 pres_calibration_width(const char *text)
 {
     uint32 width = 0, index;
     for (index = 0; (sint32)index < (sint32)(uint32)strlen(text); ++index)
-        width += r_u8(0x800A21E0 + (((uint8)text[index] - 32) & 255));
+        width += ((const uint8 *)&menu_fonts)[16u + (((uint8)text[index] - 32) & 255)];
     return (sint16)width;
 }
 
 static void pres_calibration_text_columns(uint32 first, uint32 second)
 {
-    w_u32(0x800ABBF4, second);
-    w_u32(0x800ABBF8, first);
+    menu_font.tab_stop = second;
+    menu_font.second_column = first;
 }
 
 static void pres_calibration_digital_labels(uint32 port)
 {
-    uint32 record = 0x8005A990 + port * 36;
+    PAD_SETTINGS *cfg = pad_settings + port;
     sint32 row = 0, x = (sint32)(port * 224 + 40);
     char text[128];
-    pres_80093910(0);
-    if (r_s16(record) == 1)
+    menu_font_set_color(0);
+    if (cfg->mode_available == 1)
     {
-        pres_80093910(r_s16(record + 24) == 0);
-        pres_80093008(0, x, row * 10 + 48, pres_calibration_message(0x800A07BC));
+        menu_font_set_color(cfg->sel_row == 0);
+        menu_text_draw(0, x, row * 10 + 48, (const char *)psx_addr(pres_calibration_message(0x800A07BC), 1u));
         ++row;
     }
-    pres_80093910(r_s16(record + 24) == row);
-    pres_80093008(0, x, row * 10 + 48, pres_calibration_message(0x800A07D0));
+    menu_font_set_color(cfg->sel_row == row);
+    menu_text_draw(0, x, row * 10 + 48, (const char *)psx_addr(pres_calibration_message(0x800A07D0), 1u));
     ++row;
     if (!port)
     {
-        pres_80093910(r_s16(record + 24) == row);
-        pres_80093008(0, x, row * 10 + 48, pres_calibration_message(0x800A0C44));
+        menu_font_set_color(cfg->sel_row == row);
+        menu_text_draw(0, x, row * 10 + 48, (const char *)psx_addr(pres_calibration_message(0x800A0C44), 1u));
         ++row;
     }
     row = 0;
-    if (r_s16(record) == 1)
+    if (cfg->mode_available == 1)
     {
-        pres_80093910(r_s16(record + 24) == 0);
-        pres_80093008(0, (sint32)(port * 224 + 220), 48, pres_calibration_label(r_s16(record + 22) + 20));
+        menu_font_set_color(cfg->sel_row == 0);
+        menu_text_draw(0, (sint32)(port * 224 + 220), 48, (const char *)psx_addr(pres_calibration_label(cfg->vibration + 20), 1u));
         ++row;
     }
-    pres_80093910(r_s16(record + 24) == row);
-    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C74, 1), r_s16(record + 16) + 1);
-    dr_pres_text_native(0, (sint32)(port * 224 + 220), row * 10 + 48, text);
-    pres_80093910(2);
+    menu_font_set_color(cfg->sel_row == row);
+    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C74, 1), cfg->preset + 1);
+    menu_text_draw(0, (sint32)(port * 224 + 220), row * 10 + 48, text);
+    menu_font_set_color(2);
 }
 
 static void pres_calibration_digital(uint32 port)
 {
-    uint32 record = 0x8005A990 + port * 36, index;
+    PAD_SETTINGS *cfg = pad_settings + port;
+    uint32 index;
     char text[128];
-    pres_8008D274(port);
+    calibration_digital_input(port);
     pres_calibration_digital_labels(port);
     pres_calibration_text_columns(0, port * 224 + 116);
+    if (cfg->preset < 0 || cfg->preset >= 5)
+    {
+        xport_message_error("Demolition Racer: controller", "Invalid controller preset");
+        abort();
+    }
     for (index = 0; index < 8; ++index)
     {
         sint32 length = (sint16)snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C70, 1));
         sint32 mapped;
         snprintf(text + length, sizeof(text) - (size_t)length, (const char *)psx_addr(pres_calibration_label((sint32)index + 2), 1));
-        dr_pres_text_native(0, (sint32)(port * 224 + 40), (sint32)(index * 9 + 108), text);
-        mapped = r_u16(0x8005A850 + index * 10 + (uint32)(sint32)r_s16(record + 16) * 2) - 140;
-        pres_80093008(0, (sint32)(port * 224 + 124), (sint32)(index * 9 + 108), pres_calibration_label(mapped));
+        menu_text_draw(0, (sint32)(port * 224 + 40), (sint32)(index * 9 + 108), text);
+        mapped = pad_digital_keys[index][cfg->preset] - 140;
+        menu_text_draw(0, (sint32)(port * 224 + 124), (sint32)(index * 9 + 108), (const char *)psx_addr(pres_calibration_label(mapped), 1u));
     }
 }
 
@@ -380,346 +358,362 @@ static void pres_calibration_center(uint32 port, sint32 y, const char *text)
 {
     sint32 remaining = 256 - pres_calibration_width(text);
     sint32 half = (remaining + (sint32)((uint32)remaining >> 31)) >> 1;
-    dr_pres_text_native(0, (sint32)(port * 256) + half, y, text);
+    menu_text_draw(0, (sint32)(port * 256) + half, y, text);
 }
 
 static void pres_calibration_analog_input(uint32 port)
 {
-    uint32 record = 0x8005A990 + port * 36, buttons = 0x80065524 + port * 2;
+    PAD_SETTINGS *cfg = pad_settings + port;
+    const uint16 *buttons = &pad_inputs[port].pressed;
     sint32 limit = port == 0 ? 4 : 3;
-    if ((r_u16(buttons) & 0x10) && r_s16(record + 24) > 0)
+    if ((*buttons & 0x10) && cfg->sel_row > 0)
     {
-        w_u16(record + 24, r_u16(record + 24) - 1);
+        (cfg->sel_row = (sint16)(uint16)(((uint16)cfg->sel_row) - 1));
         sub_8001D01C(2);
     }
-    if ((r_u16(buttons) & 0x40) && r_s16(record + 24) < limit)
+    if ((*buttons & 0x40) && cfg->sel_row < limit)
     {
-        w_u16(record + 24, r_u16(record + 24) + 1);
+        (cfg->sel_row = (sint16)(uint16)(((uint16)cfg->sel_row) + 1));
         sub_8001D01C(2);
     }
-    if (r_s16(record + 24) < 0)
-        w_u16(record + 24, 0);
-    if (r_s16(record + 24) > limit)
-        w_u16(record + 24, (uint32)limit);
-    if (r_u16(buttons) & 0x20)
+    if (cfg->sel_row < 0)
+        (cfg->sel_row = (sint16)(uint16)(0));
+    if (cfg->sel_row > limit)
+        (cfg->sel_row = (sint16)(uint16)((uint32)limit));
+    if (*buttons & 0x20)
     {
-        switch (r_s16(record + 24))
+        switch (cfg->sel_row)
         {
             case 0:
-                if (r_s16(record + 18) < 8)
+                if (cfg->deadzone < 8)
                 {
-                    w_u16(record + 18, r_u16(record + 18) + 1);
+                    (cfg->deadzone = (sint16)(uint16)(((uint16)cfg->deadzone) + 1));
                     sub_8001D01C(2);
                 }
                 break;
             case 1:
-                if (r_s16(record + 20) < 8)
+                if (cfg->sensitivity < 8)
                 {
-                    w_u16(record + 20, r_u16(record + 20) + 1);
+                    (cfg->sensitivity = (sint16)(uint16)(((uint16)cfg->sensitivity) + 1));
                     sub_8001D01C(2);
                 }
                 break;
             case 2:
-                if (r_s16(record) == 1 && r_s16(record + 22) != 1)
+                if (cfg->mode_available == 1 && cfg->vibration != 1)
                 {
-                    w_u16(record + 22, r_u16(record + 22) + 1);
+                    (cfg->vibration = (sint16)(uint16)(((uint16)cfg->vibration) + 1));
                     sub_8001D01C(2);
                 }
                 break;
             case 3:
-                if (r_s16(record + 16) < 4)
+                if (cfg->preset < 4)
                 {
                     sub_8001D01C(2);
-                    w_u16(record + 16, r_u16(record + 16) + 1);
+                    (cfg->preset = (sint16)(uint16)(((uint16)cfg->preset) + 1));
                 }
                 break;
         }
     }
-    if (r_u16(buttons) & 0x80)
+    if (*buttons & 0x80)
     {
-        switch (r_s16(record + 24))
+        switch (cfg->sel_row)
         {
             case 0:
-                if (r_s16(record + 18) > 0)
+                if (cfg->deadzone > 0)
                 {
-                    w_u16(record + 18, r_u16(record + 18) - 1);
+                    (cfg->deadzone = (sint16)(uint16)(((uint16)cfg->deadzone) - 1));
                     sub_8001D01C(2);
                 }
                 break;
             case 1:
-                if (r_s16(record + 20) > 0)
+                if (cfg->sensitivity > 0)
                 {
-                    w_u16(record + 20, r_u16(record + 20) - 1);
+                    (cfg->sensitivity = (sint16)(uint16)(((uint16)cfg->sensitivity) - 1));
                     sub_8001D01C(2);
                 }
                 break;
             case 2:
-                if (r_s16(record) == 1 && r_s16(record + 22))
+                if (cfg->mode_available == 1 && cfg->vibration)
                 {
-                    w_u16(record + 22, r_u16(record + 22) - 1);
+                    (cfg->vibration = (sint16)(uint16)(((uint16)cfg->vibration) - 1));
                     sub_8001D01C(2);
                 }
                 break;
             case 3:
-                if (r_s16(record + 16) > 0)
+                if (cfg->preset > 0)
                 {
-                    w_u16(record + 16, r_u16(record + 16) - 1);
+                    (cfg->preset = (sint16)(uint16)(((uint16)cfg->preset) - 1));
                     sub_8001D01C(2);
                 }
                 break;
         }
     }
-    if (!r_s16(record) && r_s16(record + 24) == 2 && (r_u16(buttons) & 0x4000))
-        w_u16(record + 26, 1);
-    if (r_s16(record + 24) == limit && (r_u16(buttons) & 0x4000))
-        w_u16(0x800AB730, 1);
+    if (!cfg->mode_available && cfg->sel_row == 2 && (*buttons & 0x4000))
+        (cfg->stage = (sint16)(uint16)(1));
+    if (cfg->sel_row == limit && (*buttons & 0x4000))
+        (calibration_done = 1);
 }
 
 static void pres_calibration_analog_labels(uint32 port)
 {
-    uint32 record = 0x8005A990 + port * 36;
+    PAD_SETTINGS *cfg = pad_settings + port;
     sint32 x = (sint32)(port * 224 + 40), right = (sint32)(port * 224 + 220);
     char text[128];
-    pres_80093910(r_s16(record + 24) == 0);
-    pres_80093008(0, x, 48, pres_calibration_message(0x800A0780));
-    pres_80093910(r_s16(record + 24) == 1);
-    pres_80093008(0, x, 58, pres_calibration_message(0x800A0794));
-    pres_80093910(r_s16(record + 24) == 2);
-    pres_80093008(0, x, 68, pres_calibration_message(r_s16(record) == 0 ? 0x800A07A8 : 0x800A07BC));
-    pres_80093910(r_s16(record + 24) == 3);
-    pres_80093008(0, x, 78, pres_calibration_message(0x800A07D0));
+    menu_font_set_color(cfg->sel_row == 0);
+    menu_text_draw(0, x, 48, (const char *)psx_addr(pres_calibration_message(0x800A0780), 1u));
+    menu_font_set_color(cfg->sel_row == 1);
+    menu_text_draw(0, x, 58, (const char *)psx_addr(pres_calibration_message(0x800A0794), 1u));
+    menu_font_set_color(cfg->sel_row == 2);
+    menu_text_draw(0, x, 68, (const char *)psx_addr(pres_calibration_message(cfg->mode_available == 0 ? 0x800A07A8 : 0x800A07BC), 1u));
+    menu_font_set_color(cfg->sel_row == 3);
+    menu_text_draw(0, x, 78, (const char *)psx_addr(pres_calibration_message(0x800A07D0), 1u));
     if (!port)
     {
-        pres_80093910(r_s16(record + 24) == 4);
-        pres_80093008(0, x, 88, pres_calibration_message(0x800A0C44));
+        menu_font_set_color(cfg->sel_row == 4);
+        menu_text_draw(0, x, 88, (const char *)psx_addr(pres_calibration_message(0x800A0C44), 1u));
     }
-    pres_80093910(r_s16(record + 24) == 0);
-    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C64, 1), r_s16(record + 18) + 1);
-    dr_pres_text_native(0, right, 48, text);
-    pres_80093910(r_s16(record + 24) == 1);
-    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C68, 1), r_s16(record + 20) + 1);
-    dr_pres_text_native(0, right, 58, text);
-    if (r_s16(record) == 1)
+    menu_font_set_color(cfg->sel_row == 0);
+    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C64, 1), cfg->deadzone + 1);
+    menu_text_draw(0, right, 48, text);
+    menu_font_set_color(cfg->sel_row == 1);
+    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C68, 1), cfg->sensitivity + 1);
+    menu_text_draw(0, right, 58, text);
+    if (cfg->mode_available == 1)
     {
-        pres_80093910(r_s16(record + 24) == 2);
-        pres_80093008(0, right, 68, pres_calibration_label(r_s16(record + 22) + 20));
+        menu_font_set_color(cfg->sel_row == 2);
+        menu_text_draw(0, right, 68, (const char *)psx_addr(pres_calibration_label(cfg->vibration + 20), 1u));
     }
-    pres_80093910(r_s16(record + 24) == 3);
-    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C6C, 1), r_s16(record + 16) + 1);
-    dr_pres_text_native(0, right, 78, text);
-    pres_80093910(0);
+    menu_font_set_color(cfg->sel_row == 3);
+    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C6C, 1), cfg->preset + 1);
+    menu_text_draw(0, right, 78, text);
+    menu_font_set_color(0);
 }
 
 static void pres_calibration_analog(uint32 port)
 {
-    uint32 record = 0x8005A990 + port * 36, index, axis = 0x80065508 + port * 4;
+    PAD_SETTINGS *cfg = pad_settings + port;
+    uint32 index;
+    const uint32 *axis = &pad_inputs[port].steering;
     sint32 x = (sint32)(port * 224 + 40), center;
-    sint32 stage = r_s16(record + 26);
+    sint32 stage = cfg->stage;
     char text[128];
     if (stage == 0)
     {
         pres_calibration_analog_input(port);
         pres_calibration_analog_labels(port);
         pres_calibration_text_columns(0, port * 224 + 116);
+        if (cfg->preset < 0 || cfg->preset >= 5)
+        {
+            xport_message_error("Demolition Racer: controller", "Invalid controller preset");
+            abort();
+        }
         for (index = 0; index < 8; ++index)
         {
             sint32 length = (sint16)snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C60, 1));
             sint32 mapped;
             snprintf(text + length, sizeof(text) - (size_t)length, (const char *)psx_addr(pres_calibration_label((sint32)index + 2), 1));
-            dr_pres_text_native(0, x, (sint32)(index * 9 + 108), text);
-            mapped = r_s16(0x8005A940 + index * 10 + (uint32)(sint32)r_s16(record + 16) * 2) - 140;
-            pres_80093008(0, x + 84, (sint32)(index * 9 + 108), pres_calibration_label(mapped));
+            menu_text_draw(0, x, (sint32)(index * 9 + 108), text);
+            mapped = (sint16)pad_analog_keys[index][cfg->preset] - 140;
+            menu_text_draw(0, x + 84, (sint32)(index * 9 + 108), (const char *)psx_addr(pres_calibration_label(mapped), 1u));
         }
     }
     else if (stage == 1)
     {
-        pres_80093008(0, x, 48, pres_calibration_message(0x800A0820));
-        pres_80093008(0, x, 58, pres_calibration_message(0x800A0834));
-        if (r_u16(0x80065524 + port * 2) & 8)
+        menu_text_draw(0, x, 48, (const char *)psx_addr(pres_calibration_message(0x800A0820), 1u));
+        menu_text_draw(0, x, 58, (const char *)psx_addr(pres_calibration_message(0x800A0834), 1u));
+        if (pad_inputs[port].pressed & 8)
         {
-            w_u16(record + 26, 2);
-            w_u16(record + 28, r_u32(axis));
-            center = r_s16(record + 28);
+            (cfg->stage = (sint16)(uint16)(2));
+            (cfg->axis_center = (sint16)(uint16)(*axis));
+            center = cfg->axis_center;
             if (center < 48)
                 center = 48;
             else if (center > 208)
                 center = 208;
-            w_u16(record + 28, (uint32)center);
-            w_u16(record + 32, r_u16(record + 28) + 32);
-            w_u16(record + 30, r_u16(record + 28) - 32);
+            (cfg->axis_center = (sint16)(uint16)((uint32)center));
+            (cfg->axis_max = (sint16)(uint16)(((uint16)cfg->axis_center) + 32));
+            (cfg->axis_min = (sint16)(uint16)(((uint16)cfg->axis_center) - 32));
         }
     }
     else if (stage == 2)
     {
-        pres_80093008(0, x, 48, pres_calibration_message(0x800A0848));
-        pres_80093008(0, x, 58, pres_calibration_message(0x800A085C));
-        pres_80093008(0, x, 68, pres_calibration_message(0x800A0870));
-        if (r_s16(record + 32) < r_s32(axis))
-            w_u16(record + 32, r_u32(axis));
-        if (r_s32(axis) < r_s16(record + 30))
-            w_u16(record + 30, r_u32(axis));
-        if (r_u16(0x80065524 + port * 2) & 8)
-            w_u16(record + 26, 0);
+        menu_text_draw(0, x, 48, (const char *)psx_addr(pres_calibration_message(0x800A0848), 1u));
+        menu_text_draw(0, x, 58, (const char *)psx_addr(pres_calibration_message(0x800A085C), 1u));
+        menu_text_draw(0, x, 68, (const char *)psx_addr(pres_calibration_message(0x800A0870), 1u));
+        if (cfg->axis_max < (sint32)*axis)
+            (cfg->axis_max = (sint16)(uint16)(*axis));
+        if ((sint32)*axis < cfg->axis_min)
+            (cfg->axis_min = (sint16)(uint16)(*axis));
+        if (pad_inputs[port].pressed & 8)
+            (cfg->stage = (sint16)(uint16)(0));
     }
 }
 
 static void pres_calibration_steering_input(uint32 port)
 {
-    uint32 record = 0x8005A990 + port * 36, buttons = 0x80065524 + port * 2;
+    PAD_SETTINGS *cfg = pad_settings + port;
+    const uint16 *buttons = &pad_inputs[port].pressed;
     sint32 limit = port == 0 ? 4 : 3;
-    if ((r_u16(buttons) & 0x10) && r_s16(record + 24) > 0)
+    if ((*buttons & 0x10) && cfg->sel_row > 0)
     {
-        w_u16(record + 24, r_u16(record + 24) - 1);
+        (cfg->sel_row = (sint16)(uint16)(((uint16)cfg->sel_row) - 1));
         sub_8001D01C(2);
     }
-    if ((r_u16(buttons) & 0x40) && r_s16(record + 24) < limit)
+    if ((*buttons & 0x40) && cfg->sel_row < limit)
     {
-        w_u16(record + 24, r_u16(record + 24) + 1);
+        (cfg->sel_row = (sint16)(uint16)(((uint16)cfg->sel_row) + 1));
         sub_8001D01C(2);
     }
-    if (r_s16(record + 24) < 0)
-        w_u16(record + 24, 0);
-    if (r_s16(record + 24) > limit)
-        w_u16(record + 24, (uint32)limit);
-    if (r_u16(buttons) & 0x20)
+    if (cfg->sel_row < 0)
+        (cfg->sel_row = (sint16)(uint16)(0));
+    if (cfg->sel_row > limit)
+        (cfg->sel_row = (sint16)(uint16)((uint32)limit));
+    if (*buttons & 0x20)
     {
-        switch (r_s16(record + 24))
+        switch (cfg->sel_row)
         {
             case 0:
-                if (r_s16(record + 18) < 8)
+                if (cfg->deadzone < 8)
                 {
-                    w_u16(record + 18, r_u16(record + 18) + 1);
+                    (cfg->deadzone = (sint16)(uint16)(((uint16)cfg->deadzone) + 1));
                     sub_8001D01C(2);
                 }
                 break;
             case 1:
-                if (r_s16(record + 20) < 8)
+                if (cfg->sensitivity < 8)
                 {
-                    w_u16(record + 20, r_u16(record + 20) + 1);
+                    (cfg->sensitivity = (sint16)(uint16)(((uint16)cfg->sensitivity) + 1));
                     sub_8001D01C(2);
                 }
                 break;
             case 3:
-                if (r_s16(record + 16) < 4)
+                if (cfg->preset < 4)
                 {
-                    w_u16(record + 16, r_u16(record + 16) + 1);
+                    (cfg->preset = (sint16)(uint16)(((uint16)cfg->preset) + 1));
                     sub_8001D01C(2);
                 }
                 break;
         }
     }
-    if (r_u16(buttons) & 0x80)
+    if (*buttons & 0x80)
     {
-        switch (r_s16(record + 24))
+        switch (cfg->sel_row)
         {
             case 0:
-                if (r_s16(record + 18) > 0)
+                if (cfg->deadzone > 0)
                 {
-                    w_u16(record + 18, r_u16(record + 18) - 1);
+                    (cfg->deadzone = (sint16)(uint16)(((uint16)cfg->deadzone) - 1));
                     sub_8001D01C(2);
                 }
                 break;
             case 1:
-                if (r_s16(record + 20) > 0)
+                if (cfg->sensitivity > 0)
                 {
-                    w_u16(record + 20, r_u16(record + 20) - 1);
+                    (cfg->sensitivity = (sint16)(uint16)(((uint16)cfg->sensitivity) - 1));
                     sub_8001D01C(2);
                 }
                 break;
             case 3:
-                if (r_s16(record + 16) > 0)
+                if (cfg->preset > 0)
                 {
-                    w_u16(record + 16, r_u16(record + 16) - 1);
+                    (cfg->preset = (sint16)(uint16)(((uint16)cfg->preset) - 1));
                     sub_8001D01C(2);
                 }
                 break;
         }
     }
-    if (r_s16(record + 24) == 2 && (r_u16(buttons) & 0x4000))
-        w_u16(record + 26, 1);
-    if (r_s16(record + 24) == limit && (r_u16(buttons) & 0x4000))
-        w_u16(0x800AB730, 1);
+    if (cfg->sel_row == 2 && (*buttons & 0x4000))
+        (cfg->stage = (sint16)(uint16)(1));
+    if (cfg->sel_row == limit && (*buttons & 0x4000))
+        (calibration_done = 1);
 }
 
 static void pres_calibration_steering_labels(uint32 port)
 {
-    uint32 record = 0x8005A990 + port * 36;
+    PAD_SETTINGS *cfg = pad_settings + port;
     sint32 x = (sint32)(port * 224 + 40), right = (sint32)(port * 224 + 220);
     char text[128];
-    pres_80093910(r_s16(record + 24) == 0);
-    pres_80093008(0, x, 48, pres_calibration_message(0x800A0780));
-    pres_80093910(r_s16(record + 24) == 1);
-    pres_80093008(0, x, 58, pres_calibration_message(0x800A0794));
-    pres_80093910(r_s16(record + 24) == 2);
-    pres_80093008(0, x, 68, pres_calibration_message(0x800A07A8));
-    pres_80093910(r_s16(record + 24) == 3);
-    pres_80093008(0, x, 78, pres_calibration_message(0x800A07D0));
+    menu_font_set_color(cfg->sel_row == 0);
+    menu_text_draw(0, x, 48, (const char *)psx_addr(pres_calibration_message(0x800A0780), 1u));
+    menu_font_set_color(cfg->sel_row == 1);
+    menu_text_draw(0, x, 58, (const char *)psx_addr(pres_calibration_message(0x800A0794), 1u));
+    menu_font_set_color(cfg->sel_row == 2);
+    menu_text_draw(0, x, 68, (const char *)psx_addr(pres_calibration_message(0x800A07A8), 1u));
+    menu_font_set_color(cfg->sel_row == 3);
+    menu_text_draw(0, x, 78, (const char *)psx_addr(pres_calibration_message(0x800A07D0), 1u));
     if (!port)
     {
-        pres_80093910(r_s16(record + 24) == 4);
-        pres_80093008(0, x, 88, pres_calibration_message(0x800A0C44));
+        menu_font_set_color(cfg->sel_row == 4);
+        menu_text_draw(0, x, 88, (const char *)psx_addr(pres_calibration_message(0x800A0C44), 1u));
     }
-    pres_80093910(r_s16(record + 24) == 0);
-    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C7C, 1), r_s16(record + 18) + 1);
-    dr_pres_text_native(0, right, 48, text);
-    pres_80093910(r_s16(record + 24) == 1);
-    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C80, 1), r_s16(record + 20) + 1);
-    dr_pres_text_native(0, right, 58, text);
-    pres_80093910(r_s16(record + 24) == 3);
-    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C84, 1), r_s16(record + 16) + 1);
-    dr_pres_text_native(0, right, 78, text);
-    pres_80093910(0);
+    menu_font_set_color(cfg->sel_row == 0);
+    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C7C, 1), cfg->deadzone + 1);
+    menu_text_draw(0, right, 48, text);
+    menu_font_set_color(cfg->sel_row == 1);
+    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C80, 1), cfg->sensitivity + 1);
+    menu_text_draw(0, right, 58, text);
+    menu_font_set_color(cfg->sel_row == 3);
+    snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C84, 1), cfg->preset + 1);
+    menu_text_draw(0, right, 78, text);
+    menu_font_set_color(0);
 }
 
 static void pres_calibration_steering(uint32 port)
 {
-    uint32 record = 0x8005A990 + port * 36, index, axis = 0x80065508 + port * 4;
+    PAD_SETTINGS *cfg = pad_settings + port;
+    uint32 index;
+    const uint32 *axis = &pad_inputs[port].steering;
     sint32 x = (sint32)(port * 224 + 40), center;
-    sint32 stage = r_s16(record + 26);
+    sint32 stage = cfg->stage;
     char text[128];
     if (stage == 0)
     {
         pres_calibration_steering_input(port);
         pres_calibration_steering_labels(port);
         pres_calibration_text_columns(0, port * 224 + 116);
+        if (cfg->preset < 0 || cfg->preset >= 5)
+        {
+            xport_message_error("Demolition Racer: controller", "Invalid controller preset");
+            abort();
+        }
         for (index = 0; index < 8; ++index)
         {
             sint32 length = (sint16)snprintf(text, sizeof(text), (const char *)psx_addr(0x800A1C78, 1));
             sint32 mapped;
             snprintf(text + length, sizeof(text) - (size_t)length, (const char *)psx_addr(pres_calibration_label((sint32)index + 2), 1));
-            dr_pres_text_native(0, x, (sint32)(index * 9 + 108), text);
-            mapped = r_s16(0x8005A8F0 + index * 10 + (uint32)(sint32)r_s16(record + 16) * 2) - 140;
-            pres_80093008(0, x + 84, (sint32)(index * 9 + 108), pres_calibration_label(mapped));
+            menu_text_draw(0, x, (sint32)(index * 9 + 108), text);
+            mapped = (sint16)pad_steering_keys[index][cfg->preset] - 140;
+            menu_text_draw(0, x + 84, (sint32)(index * 9 + 108), (const char *)psx_addr(pres_calibration_label(mapped), 1u));
         }
     }
     else if (stage == 1)
     {
-        pres_80093008(0, x, 48, pres_calibration_message(0x800A0BE0));
-        pres_80093008(0, x, 58, pres_calibration_message(0x800A0BF4));
-        if (r_u16(0x80065524 + port * 2) & 8)
+        menu_text_draw(0, x, 48, (const char *)psx_addr(pres_calibration_message(0x800A0BE0), 1u));
+        menu_text_draw(0, x, 58, (const char *)psx_addr(pres_calibration_message(0x800A0BF4), 1u));
+        if (pad_inputs[port].pressed & 8)
         {
-            w_u16(record + 26, 2);
-            w_u16(record + 28, r_u32(axis));
-            center = r_s16(record + 28);
+            (cfg->stage = (sint16)(uint16)(2));
+            (cfg->axis_center = (sint16)(uint16)(*axis));
+            center = cfg->axis_center;
             if (center < 48)
                 center = 48;
             else if (center > 208)
                 center = 208;
-            w_u16(record + 28, (uint32)center);
-            w_u16(record + 32, r_u16(record + 28) + 32);
-            w_u16(record + 30, r_u16(record + 28) - 32);
+            (cfg->axis_center = (sint16)(uint16)((uint32)center));
+            (cfg->axis_max = (sint16)(uint16)(((uint16)cfg->axis_center) + 32));
+            (cfg->axis_min = (sint16)(uint16)(((uint16)cfg->axis_center) - 32));
         }
     }
     else if (stage == 2)
     {
-        pres_80093008(0, x, 48, pres_calibration_message(0x800A0C08));
-        pres_80093008(0, x, 58, pres_calibration_message(0x800A0C1C));
-        if (r_s16(record + 32) < r_s32(axis))
-            w_u16(record + 32, r_u32(axis));
-        if (r_s32(axis) < r_s16(record + 30))
-            w_u16(record + 30, r_u32(axis));
-        if (r_u16(0x80065524 + port * 2) & 8)
-            w_u16(record + 26, 0);
+        menu_text_draw(0, x, 48, (const char *)psx_addr(pres_calibration_message(0x800A0C08), 1u));
+        menu_text_draw(0, x, 58, (const char *)psx_addr(pres_calibration_message(0x800A0C1C), 1u));
+        if (cfg->axis_max < (sint32)*axis)
+            (cfg->axis_max = (sint16)(uint16)(*axis));
+        if ((sint32)*axis < cfg->axis_min)
+            (cfg->axis_min = (sint16)(uint16)(*axis));
+        if (pad_inputs[port].pressed & 8)
+            (cfg->stage = (sint16)(uint16)(0));
     }
 }
 
@@ -731,11 +725,11 @@ static void pres_calibration_render(void)
     {
         sint32 length;
         uint32 kind;
-        pres_80093910(3);
+        menu_font_set_color(3);
         length = (sint16)snprintf(text, sizeof(text), (const char *)psx_addr(pres_calibration_message(0x800A067C), 1));
         snprintf(text + length, sizeof(text) - (size_t)length, (const char *)psx_addr(0x800A1C5C, 1), port + 1);
         pres_calibration_center(port, 16, text);
-        kind = r_u32(0x80065538 + port * 4);
+        kind = pad_inputs[port].type;
         if (kind == 0x5000 || kind == 0x7000)
             pres_calibration_analog(port);
         else if (kind == 0x4000)
@@ -756,14 +750,14 @@ static void pres_calibration_render(void)
 
 static uint32 pres_calibration_update(void)
 {
-    pres_8008B9C8(0);
-    pres_8008B9C8(1);
+    calibration_refresh_type(0);
+    calibration_refresh_type(1);
     pres_calibration_render();
-    w_u32(0x80065338, r_u32(0x80065538));
-    w_u32(0x8006533C, r_u32(0x8006553C));
-    if (r_s16(0x800AB730) == 1)
+    (pad_calibrated_type[0] = pad_inputs[0].type);
+    (pad_calibrated_type[1] = pad_inputs[1].type);
+    if (calibration_done == 1)
         sub_8001D01C(2);
-    return (uint32)(sint32)r_s16(0x800AB730);
+    return (uint32)(sint32)calibration_done;
 }
 
 void pres_8009B2A8(void)
@@ -774,7 +768,7 @@ void pres_8009B2A8(void)
 void pres_8009B2C8(uint32 object)
 {
     if (pres_calibration_update())
-        w_u32(0x800ABB30u, 2u);
-    w_u32(0x80059764u, (uint32)(sint32)(sint16)r_u16(0x8005A9A6u));
-    w_u32(0x80059768u, (uint32)(sint32)(sint16)r_u16(0x8005A9CAu));
+        menu_flow.next_scr = 2u;
+    (pad_vibration[0] = (uint32)(sint32)pad_settings[0].vibration);
+    (pad_vibration[1] = (uint32)(sint32)pad_settings[1].vibration);
 }

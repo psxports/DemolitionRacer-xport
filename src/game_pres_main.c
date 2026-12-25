@@ -1,4 +1,5 @@
 #include "draft_signatures.h"
+#include "psx_gpu.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -6,77 +7,272 @@
 #define PRES32(address) (*(uint32 *)psx_addr((address), 4u))
 #define PRES16(address) (*(uint16 *)psx_addr((address), 2u))
 
+/* driver presets from PRES.BIN at 0x800A9BB0 */
+const DRIVER_PROFILE driver_profiles[160] = {
+    {"PLAYER 1", {{24, 0, 0, 0}, {27, 17, 25, 0}}, 0u, {0, 9, 0, 5, 0, 0, 0, 0}, 128},
+    {"RAYMOND", {{0, 7, 31, 0}, {0, 7, 31, 0}}, 41u, {9, 4, 5, 5, 9, 7, 6, 9}, 100},
+    {"TOMMY T", {{31, 14, 1, 0}, {31, 14, 1, 0}}, 31u, {9, 4, 7, 5, 9, 7, 6, 3}, 100},
+    {"TED", {{22, 16, 6, 0}, {18, 31, 4, 0}}, 2u, {7, 3, 7, 5, 7, 7, 7, 5}, 128},
+    {"JACK", {{22, 6, 12, 0}, {9, 4, 31, 0}}, 3u, {7, 3, 5, 3, 5, 8, 8, 5}, 128},
+    {"LIL TONY", {{18, 0, 7, 0}, {31, 4, 4, 0}}, 4u, {7, 6, 8, 5, 3, 8, 8, 3}, 128},
+    {"DAZ T", {{0, 0, 0, 0}, {31, 31, 1, 0}}, 29u, {6, 6, 8, 5, 9, 8, 9, 7}, 128},
+    {"DAZ K", {{31, 0, 0, 0}, {0, 12, 17, 0}}, 38u, {8, 7, 9, 5, 9, 9, 9, 8}, 128},
+    {"M PALMER", {{0, 12, 17, 0}, {31, 10, 18, 0}}, 40u, {8, 7, 9, 3, 9, 9, 9, 8}, 128},
+    {"MADMATT", {{0, 0, 0, 0}, {3, 0, 13, 0}}, 25u, {8, 7, 9, 3, 9, 9, 9, 7}, 128},
+    {"GARETH", {{5, 19, 15, 0}, {4, 21, 31, 0}}, 5u, {7, 6, 7, 3, 7, 8, 8, 6}, 128},
+    {"ERIK", {{0, 6, 18, 0}, {18, 0, 15, 0}}, 6u, {6, 6, 5, 6, 7, 8, 8, 6}, 128},
+    {"DAVEY B", {{1, 21, 15, 0}, {0, 0, 0, 0}}, 8u, {5, 8, 5, 6, 3, 7, 8, 3}, 128},
+    {"JOHN", {{0, 3, 20, 0}, {31, 31, 31, 0}}, 9u, {4, 8, 5, 6, 5, 9, 7, 3}, 128},
+    {"SWORDSMAN", {{22, 23, 23, 0}, {22, 23, 23, 0}}, 12u, {4, 8, 4, 6, 4, 9, 7, 4}, 100},
+    {"STEVE", {{0, 11, 0, 0}, {23, 31, 4, 0}}, 7u, {2, 8, 2, 7, 4, 9, 7, 4}, 128},
+    {"PLAYER 1", {{24, 0, 0, 0}, {27, 17, 25, 0}}, 14u, {0, 9, 0, 5, 0, 0, 0, 0}, 128},
+    {"RAYMOND", {{0, 7, 31, 0}, {0, 7, 31, 0}}, 41u, {5, 4, 5, 5, 9, 3, 6, 9}, 100},
+    {"TOMMY T", {{31, 14, 1, 0}, {31, 14, 1, 0}}, 31u, {5, 4, 7, 5, 9, 3, 6, 3}, 100},
+    {"TED", {{22, 16, 6, 0}, {18, 31, 4, 0}}, 2u, {7, 3, 7, 5, 7, 3, 6, 5}, 128},
+    {"JACK", {{22, 6, 12, 0}, {9, 4, 4, 0}}, 4u, {7, 3, 5, 1, 5, 9, 7, 5}, 128},
+    {"BUBBER", {{18, 0, 7, 0}, {31, 4, 4, 0}}, 8u, {7, 6, 5, 5, 3, 9, 8, 3}, 128},
+    {"HANK", {{15, 0, 15, 0}, {31, 0, 31, 0}}, 1u, {6, 6, 6, 5, 5, 8, 9, 7}, 128},
+    {"ALEX K", {{0, 12, 17, 0}, {31, 0, 0, 0}}, 11u, {8, 7, 9, 5, 5, 8, 9, 8}, 128},
+    {"M PALMER", {{0, 12, 17, 0}, {31, 10, 18, 0}}, 40u, {8, 7, 9, 0, 9, 8, 9, 8}, 128},
+    {"MADMATT", {{0, 0, 0, 0}, {3, 0, 13, 0}}, 25u, {8, 7, 9, 3, 9, 8, 9, 7}, 128},
+    {"STEELE", {{5, 19, 16, 0}, {4, 21, 31, 0}}, 8u, {7, 6, 7, 3, 5, 8, 8, 6}, 128},
+    {"ERIK", {{0, 6, 18, 0}, {18, 0, 15, 0}}, 6u, {6, 8, 5, 5, 5, 9, 8, 6}, 128},
+    {"DAVEY B", {{1, 21, 15, 0}, {0, 0, 0, 0}}, 5u, {5, 8, 5, 5, 3, 9, 8, 6}, 128},
+    {"JOHNO", {{0, 3, 20, 0}, {31, 31, 31, 0}}, 9u, {4, 8, 5, 4, 5, 9, 7, 6}, 128},
+    {"SWORDSMAN", {{22, 23, 23, 0}, {22, 23, 23, 0}}, 12u, {4, 8, 4, 6, 3, 9, 7, 4}, 90},
+    {"KEV", {{0, 11, 0, 0}, {23, 31, 4, 0}}, 7u, {2, 7, 0, 6, 1, 9, 7, 4}, 128},
+    {"PLAYER 1", {{24, 0, 0, 0}, {27, 17, 25, 0}}, 14u, {0, 9, 0, 5, 0, 0, 0, 0}, 128},
+    {"RAYMOND", {{0, 7, 31, 0}, {0, 7, 31, 0}}, 41u, {9, 4, 5, 5, 9, 3, 6, 9}, 90},
+    {"TOMMY T", {{31, 31, 0, 0}, {0, 0, 0, 0}}, 31u, {9, 4, 7, 5, 9, 3, 6, 3}, 128},
+    {"KENNY", {{18, 0, 5, 0}, {18, 0, 5, 0}}, 1u, {7, 3, 7, 5, 7, 3, 6, 5}, 90},
+    {"TED", {{22, 16, 6, 0}, {18, 31, 4, 0}}, 2u, {8, 5, 5, 1, 5, 5, 7, 5}, 128},
+    {"LIL TONY", {{18, 0, 7, 0}, {31, 4, 4, 0}}, 4u, {8, 5, 5, 5, 3, 5, 8, 3}, 128},
+    {"DAZ T", {{0, 0, 0, 0}, {31, 31, 1, 0}}, 29u, {6, 6, 6, 5, 9, 9, 9, 7}, 90},
+    {"DAZ K", {{31, 0, 0, 0}, {31, 0, 0, 0}}, 5u, {8, 7, 9, 5, 5, 9, 9, 8}, 128},
+    {"M PALMER", {{0, 12, 17, 0}, {31, 10, 18, 0}}, 40u, {8, 7, 9, 0, 9, 9, 9, 8}, 128},
+    {"MADMATT", {{0, 0, 0, 0}, {3, 0, 13, 0}}, 25u, {8, 7, 9, 3, 9, 9, 9, 7}, 128},
+    {"STEELE", {{5, 19, 16, 0}, {24, 4, 8, 0}}, 6u, {8, 7, 9, 3, 5, 9, 9, 6}, 128},
+    {"ERIK", {{0, 16, 18, 0}, {18, 0, 15, 0}}, 8u, {8, 7, 9, 5, 5, 9, 9, 6}, 128},
+    {"DAVEY B", {{1, 21, 15, 0}, {0, 0, 0, 0}}, 9u, {5, 6, 6, 5, 3, 9, 9, 3}, 128},
+    {"MIKEY P", {{0, 3, 20, 0}, {31, 31, 31, 0}}, 10u, {4, 6, 5, 4, 5, 9, 7, 3}, 128},
+    {"SWORDSMAN", {{23, 23, 23, 0}, {10, 10, 10, 0}}, 12u, {4, 9, 4, 6, 4, 9, 7, 4}, 128},
+    {"DAVID", {{0, 11, 0, 0}, {23, 31, 4, 0}}, 7u, {2, 9, 0, 7, 4, 9, 7, 4}, 128},
+    {"PLAYER 1", {{24, 0, 0, 0}, {27, 17, 25, 0}}, 46u, {0, 9, 0, 5, 0, 0, 0, 0}, 128},
+    {"RAYMOND", {{0, 7, 31, 0}, {0, 7, 31, 0}}, 41u, {9, 4, 5, 5, 9, 3, 6, 9}, 128},
+    {"DINO", {{0, 0, 0, 0}, {31, 31, 1, 0}}, 41u, {9, 4, 7, 5, 9, 3, 6, 3}, 128},
+    {"BURTON", {{31, 31, 1, 0}, {18, 0, 5, 0}}, 41u, {7, 3, 7, 5, 7, 3, 6, 5}, 128},
+    {"CHRISTIAN", {{31, 0, 5, 0}, {3, 0, 5, 0}}, 41u, {7, 3, 5, 1, 5, 5, 7, 5}, 128},
+    {"LIL TONY ", {{18, 0, 7, 0}, {31, 4, 4, 0}}, 4u, {7, 6, 5, 5, 3, 5, 8, 3}, 128},
+    {"SPARKY ", {{15, 0, 15, 0}, {31, 0, 31, 0}}, 29u, {6, 6, 6, 5, 5, 5, 9, 7}, 128},
+    {"DAZ K ", {{31, 0, 0, 0}, {31, 0, 0, 0}}, 5u, {8, 7, 9, 5, 5, 6, 9, 8}, 128},
+    {"M PALMER ", {{0, 12, 17, 0}, {31, 10, 18, 0}}, 40u, {8, 7, 9, 0, 9, 6, 9, 8}, 128},
+    {"MADMATT", {{0, 0, 0, 0}, {3, 0, 13, 0}}, 25u, {8, 7, 9, 3, 9, 5, 8, 7}, 128},
+    {"GARETH ", {{5, 19, 18, 0}, {18, 0, 15, 0}}, 22u, {7, 6, 7, 3, 5, 5, 8, 6}, 128},
+    {"ERIK ", {{0, 16, 18, 0}, {13, 0, 2, 0}}, 8u, {6, 6, 5, 5, 5, 5, 7, 6}, 128},
+    {"DAVEY B ", {{1, 21, 15, 0}, {0, 0, 0, 0}}, 9u, {5, 6, 5, 5, 3, 6, 7, 3}, 128},
+    {"JACK", {{0, 3, 20, 0}, {31, 31, 31, 0}}, 30u, {4, 6, 5, 4, 5, 6, 7, 3}, 128},
+    {"SWORDSMAN", {{23, 23, 23, 0}, {10, 10, 10, 0}}, 12u, {4, 7, 4, 6, 4, 7, 7, 4}, 128},
+    {"JIM ", {{0, 11, 0, 0}, {23, 31, 4, 0}}, 45u, {2, 7, 0, 7, 4, 7, 7, 4}, 128},
+    {"PLAYER 1", {{24, 0, 0, 0}, {27, 17, 25, 0}}, 46u, {0, 9, 0, 5, 0, 0, 0, 0}, 128},
+    {"RAYMOND", {{0, 7, 31, 0}, {0, 7, 31, 0}}, 41u, {9, 4, 5, 5, 9, 3, 6, 9}, 100},
+    {"DINO", {{0, 0, 0, 0}, {31, 31, 1, 0}}, 41u, {9, 4, 7, 5, 9, 3, 6, 3}, 90},
+    {"BURTON", {{31, 31, 1, 0}, {18, 0, 5, 0}}, 41u, {7, 3, 7, 5, 7, 3, 6, 5}, 100},
+    {"CHRISTIAN", {{31, 0, 5, 0}, {3, 0, 5, 0}}, 41u, {7, 3, 5, 1, 5, 5, 7, 5}, 100},
+    {"LIL TONY", {{18, 0, 7, 0}, {31, 4, 4, 0}}, 4u, {7, 6, 5, 5, 3, 5, 8, 3}, 128},
+    {"SPARKY", {{15, 0, 15, 0}, {31, 0, 31, 0}}, 29u, {6, 6, 6, 5, 5, 5, 9, 7}, 128},
+    {"DAZ K", {{31, 0, 0, 0}, {31, 0, 0, 0}}, 5u, {8, 7, 9, 5, 5, 6, 9, 8}, 128},
+    {"M PALMER", {{0, 12, 17, 0}, {31, 10, 18, 0}}, 40u, {8, 7, 9, 0, 9, 6, 9, 8}, 128},
+    {"MADMATT", {{0, 0, 0, 0}, {3, 0, 13, 0}}, 25u, {8, 7, 9, 3, 9, 8, 8, 7}, 128},
+    {"GARETH", {{5, 19, 18, 0}, {18, 0, 15, 0}}, 22u, {7, 6, 7, 3, 5, 8, 8, 6}, 128},
+    {"ERIK", {{0, 16, 18, 0}, {13, 0, 2, 0}}, 8u, {6, 6, 5, 2, 5, 8, 7, 6}, 128},
+    {"DAVEY B", {{1, 21, 15, 0}, {0, 0, 0, 0}}, 9u, {5, 6, 5, 5, 3, 8, 8, 3}, 128},
+    {"JACK", {{0, 3, 20, 0}, {31, 31, 31, 0}}, 30u, {4, 6, 5, 8, 5, 8, 8, 3}, 128},
+    {"SWORDSMAN", {{23, 23, 23, 0}, {10, 10, 10, 0}}, 12u, {4, 7, 4, 8, 4, 8, 8, 4}, 128},
+    {"CHRIS", {{0, 11, 0, 0}, {23, 31, 4, 0}}, 45u, {2, 7, 0, 8, 4, 8, 9, 4}, 100},
+    {"BERT ", {{18, 0, 7, 0}, {31, 13, 18, 0}}, 47u, {0, 3, 3, 5, 0, 1, 9, 1}, 128},
+    {"BERT ", {{18, 0, 7, 0}, {31, 13, 18, 0}}, 0u, {0, 3, 3, 5, 0, 1, 9, 1}, 128},
+    {"ZACHARY ", {{20, 12, 24, 0}, {0, 31, 31, 0}}, 1u, {0, 3, 5, 5, 0, 1, 9, 2}, 128},
+    {"BUDDY ", {{12, 0, 0, 0}, {24, 0, 0, 0}}, 2u, {0, 4, 5, 5, 0, 1, 9, 2}, 128},
+    {"RAYMOND ", {{0, 31, 31, 0}, {24, 4, 8, 0}}, 3u, {0, 4, 4, 5, 0, 1, 9, 2}, 128},
+    {"JERRY ", {{15, 0, 31, 0}, {31, 31, 0, 0}}, 4u, {0, 5, 4, 6, 0, 4, 9, 3}, 128},
+    {"ROMANY ", {{23, 0, 11, 0}, {17, 31, 18, 0}}, 5u, {0, 5, 2, 6, 0, 4, 9, 3}, 128},
+    {"VERITY ", {{13, 31, 2, 0}, {31, 31, 24, 0}}, 6u, {0, 6, 3, 6, 0, 8, 9, 3}, 128},
+    {"HEINZ ", {{5, 31, 22, 0}, {0, 26, 17, 0}}, 7u, {0, 6, 5, 6, 5, 9, 9, 3}, 128},
+    {"APHELIA ", {{31, 31, 24, 0}, {31, 17, 2, 0}}, 8u, {0, 7, 5, 3, 5, 9, 9, 2}, 128},
+    {"KIRBY", {{0, 31, 31, 0}, {0, 18, 24, 0}}, 9u, {0, 7, 0, 3, 5, 9, 9, 2}, 128},
+    {"JAMES", {{8, 0, 24, 0}, {0, 31, 31, 0}}, 10u, {0, 7, 0, 3, 5, 9, 6, 2}, 128},
+    {"TED", {{18, 26, 31, 0}, {31, 8, 12, 0}}, 11u, {0, 7, 0, 2, 0, 9, 5, 3}, 128},
+    {"NEWMAN", {{31, 0, 0, 0}, {31, 0, 0, 0}}, 12u, {0, 7, 0, 2, 0, 9, 5, 1}, 128},
+    {"SMUVV ", {{0, 20, 20, 0}, {0, 20, 20, 0}}, 13u, {0, 7, 0, 2, 0, 9, 4, 1}, 128},
+    {"SPIDER ", {{0, 11, 0, 0}, {23, 31, 4, 0}}, 14u, {0, 7, 0, 2, 0, 9, 4, 1}, 128},
+    {"KEITH ", {{18, 0, 7, 0}, {31, 13, 18, 0}}, 47u, {4, 3, 3, 5, 0, 1, 9, 1}, 128},
+    {"TANYA ", {{20, 12, 24, 0}, {0, 31, 31, 0}}, 0u, {3, 3, 5, 5, 0, 1, 9, 6}, 128},
+    {"FUDGE", {{12, 0, 0, 0}, {24, 0, 0, 0}}, 1u, {3, 4, 5, 5, 0, 1, 9, 6}, 128},
+    {"DISCO", {{0, 31, 31, 0}, {24, 4, 8, 0}}, 2u, {3, 4, 4, 5, 0, 1, 9, 6}, 128},
+    {"DANNY", {{15, 0, 31, 0}, {31, 31, 0, 0}}, 3u, {3, 5, 4, 6, 0, 4, 9, 6}, 128},
+    {"NIKITA", {{23, 0, 11, 0}, {17, 31, 18, 0}}, 4u, {1, 5, 2, 6, 0, 4, 9, 5}, 128},
+    {"JAMES", {{13, 31, 2, 0}, {31, 31, 24, 0}}, 5u, {1, 6, 3, 6, 5, 8, 9, 5}, 128},
+    {"SLADE", {{5, 31, 22, 0}, {0, 26, 17, 0}}, 6u, {1, 6, 5, 6, 5, 8, 9, 6}, 128},
+    {"JULIO", {{31, 31, 24, 0}, {31, 17, 2, 0}}, 7u, {2, 3, 5, 3, 5, 8, 8, 5}, 128},
+    {"NIKKI", {{0, 31, 31, 0}, {0, 18, 24, 0}}, 8u, {2, 3, 2, 3, 5, 8, 8, 5}, 128},
+    {"SPARTACUS", {{8, 0, 24, 0}, {0, 31, 31, 0}}, 9u, {1, 3, 2, 3, 9, 9, 9, 5}, 128},
+    {"MICKEY", {{18, 26, 31, 0}, {31, 8, 12, 0}}, 10u, {1, 2, 2, 3, 0, 9, 9, 9}, 128},
+    {"LOMBARD", {{31, 0, 0, 0}, {31, 0, 0, 0}}, 11u, {1, 2, 2, 3, 0, 9, 9, 2}, 128},
+    {"TONY K", {{0, 20, 20, 0}, {0, 20, 20, 0}}, 12u, {1, 2, 1, 6, 0, 9, 6, 2}, 128},
+    {"CHRIS", {{13, 31, 27, 0}, {0, 17, 6, 0}}, 13u, {1, 2, 1, 6, 0, 9, 6, 1}, 128},
+    {"DANNY", {{0, 0, 31, 0}, {31, 0, 0, 0}}, 14u, {4, 3, 1, 6, 0, 9, 5, 1}, 128},
+    {"PLAYER L", {{0, 0, 0, 0}, {0, 0, 0, 0}}, 40u, {0, 9, 0, 5, 0, 0, 0, 0}, 90},
+    {"SCOTT", {{4, 10, 20, 0}, {0, 23, 31, 0}}, 0u, {5, 8, 5, 5, 4, 3, 6, 9}, 50},
+    {"VIRGIL", {{4, 10, 20, 0}, {30, 31, 4, 0}}, 1u, {5, 7, 7, 5, 4, 3, 6, 3}, 50},
+    {"JOHN", {{31, 15, 28, 0}, {4, 10, 20, 0}}, 4u, {5, 6, 7, 5, 2, 3, 6, 5}, 50},
+    {"GORDON", {{31, 13, 5, 0}, {4, 10, 20, 0}}, 3u, {5, 7, 5, 1, 3, 5, 7, 5}, 50},
+    {"ALEX", {{24, 4, 8, 0}, {24, 4, 8, 0}}, 2u, {5, 7, 5, 5, 3, 5, 8, 3}, 20},
+    {"JOBBER", {{24, 4, 8, 0}, {18, 0, 15, 0}}, 5u, {5, 6, 6, 5, 5, 5, 9, 7}, 20},
+    {"JESSILYN", {{6, 3, 10, 0}, {24, 4, 8, 0}}, 6u, {7, 2, 9, 5, 5, 6, 9, 8}, 20},
+    {"NAOMI", {{0, 6, 18, 0}, {24, 4, 8, 0}}, 7u, {7, 7, 9, 0, 3, 6, 9, 8}, 20},
+    {"ALAN", {{31, 31, 31, 0}, {18, 17, 0, 0}}, 2u, {7, 2, 9, 3, 4, 5, 8, 7}, 60},
+    {"HOGAN", {{31, 31, 31, 0}, {31, 0, 5, 0}}, 8u, {7, 4, 7, 3, 4, 5, 8, 6}, 60},
+    {"SWORDSMAN", {{10, 10, 10, 0}, {31, 31, 31, 0}}, 12u, {7, 4, 5, 5, 5, 5, 7, 6}, 60},
+    {"TEAL", {{1, 21, 15, 0}, {31, 31, 31, 0}}, 9u, {6, 6, 5, 5, 3, 6, 7, 3}, 60},
+    {"MADMATT", {{0, 0, 0, 0}, {3, 0, 13, 0}}, 25u, {5, 6, 5, 4, 7, 6, 7, 3}, 90},
+    {"BRUNO", {{0, 0, 0, 0}, {1, 20, 18, 0}}, 10u, {5, 7, 4, 6, 7, 7, 7, 4}, 90},
+    {"JIM", {{0, 0, 0, 0}, {0, 0, 0, 0}}, 27u, {5, 7, 0, 7, 9, 7, 7, 4}, 90},
+    {"PLAYER L", {{0, 0, 0, 0}, {0, 0, 0, 0}}, 40u, {5, 9, 5, 5, 5, 5, 5, 5}, 90},
+    {"SCOTT", {{4, 10, 20, 0}, {0, 23, 31, 0}}, 0u, {5, 8, 5, 5, 4, 3, 6, 9}, 70},
+    {"VIRGIL", {{4, 10, 20, 0}, {30, 31, 4, 0}}, 1u, {5, 7, 7, 5, 4, 3, 6, 3}, 70},
+    {"JOHN", {{31, 15, 28, 0}, {4, 10, 20, 0}}, 4u, {5, 6, 7, 5, 2, 3, 6, 5}, 70},
+    {"GORDON", {{31, 13, 5, 0}, {4, 10, 20, 0}}, 3u, {5, 7, 5, 1, 3, 5, 7, 5}, 70},
+    {"ALEX", {{24, 4, 8, 0}, {24, 4, 8, 0}}, 2u, {5, 7, 5, 5, 9, 5, 8, 3}, 90},
+    {"JOBBER", {{24, 4, 8, 0}, {18, 0, 15, 0}}, 5u, {5, 6, 6, 5, 5, 5, 9, 7}, 90},
+    {"JESSILYN", {{6, 3, 10, 0}, {24, 4, 8, 0}}, 6u, {7, 2, 9, 5, 5, 6, 9, 8}, 90},
+    {"NAOMI", {{0, 6, 18, 0}, {24, 4, 8, 0}}, 7u, {7, 7, 9, 0, 3, 6, 9, 8}, 90},
+    {"ALAN", {{31, 31, 31, 0}, {18, 17, 0, 0}}, 2u, {7, 2, 9, 3, 4, 5, 8, 7}, 60},
+    {"HOGAN", {{31, 31, 31, 0}, {31, 0, 5, 0}}, 8u, {7, 4, 7, 3, 4, 5, 8, 6}, 60},
+    {"SWORDSMAN", {{10, 10, 10, 0}, {31, 31, 31, 0}}, 12u, {7, 4, 5, 5, 5, 5, 7, 6}, 50},
+    {"TEAL", {{1, 21, 15, 0}, {31, 31, 31, 0}}, 9u, {6, 6, 5, 5, 3, 6, 7, 3}, 50},
+    {"MADMATT", {{0, 0, 0, 0}, {3, 0, 13, 0}}, 25u, {5, 6, 5, 4, 9, 6, 7, 3}, 100},
+    {"BRUNO", {{0, 0, 0, 0}, {1, 20, 18, 0}}, 10u, {5, 7, 4, 6, 9, 7, 7, 4}, 100},
+    {"JIM", {{0, 0, 0, 0}, {0, 0, 0, 0}}, 27u, {5, 7, 1, 7, 9, 7, 7, 4}, 100},
+    {"PLAYER 1", {{24, 0, 0, 0}, {27, 17, 25, 0}}, 14u, {0, 9, 0, 5, 0, 0, 0, 0}, 60},
+    {"RAYMOND", {{0, 7, 31, 0}, {0, 7, 31, 0}}, 41u, {9, 4, 5, 5, 9, 3, 6, 9}, 90},
+    {"TOMMY T", {{31, 31, 0, 0}, {0, 0, 0, 0}}, 31u, {9, 4, 7, 5, 9, 3, 6, 3}, 90},
+    {"KENNY", {{18, 0, 5, 0}, {18, 0, 5, 0}}, 1u, {7, 3, 7, 5, 7, 3, 6, 5}, 128},
+    {"TED", {{22, 16, 6, 0}, {18, 31, 4, 0}}, 2u, {8, 5, 5, 1, 5, 5, 7, 5}, 128},
+    {"LIL TONY", {{18, 0, 7, 0}, {31, 4, 4, 0}}, 4u, {8, 5, 5, 5, 3, 5, 8, 3}, 128},
+    {"DAZ T", {{0, 0, 0, 0}, {31, 31, 1, 0}}, 29u, {6, 6, 6, 5, 9, 9, 9, 7}, 128},
+    {"DAZ K", {{31, 0, 0, 0}, {31, 0, 0, 0}}, 5u, {8, 7, 9, 5, 5, 9, 9, 8}, 128},
+    {"M PALMER", {{0, 12, 17, 0}, {31, 10, 18, 0}}, 40u, {8, 7, 9, 0, 9, 9, 9, 8}, 128},
+    {"MADMATT", {{0, 0, 0, 0}, {3, 0, 13, 0}}, 25u, {8, 7, 9, 3, 9, 9, 9, 7}, 128},
+    {"STEELE", {{5, 19, 16, 0}, {24, 4, 8, 0}}, 6u, {8, 7, 9, 3, 5, 9, 9, 6}, 128},
+    {"ERIK", {{0, 16, 18, 0}, {18, 0, 15, 0}}, 8u, {8, 7, 9, 5, 5, 9, 9, 6}, 128},
+    {"DAVEY B", {{1, 21, 15, 0}, {0, 0, 0, 0}}, 9u, {5, 6, 6, 5, 3, 9, 9, 3}, 128},
+    {"MIKEY P", {{0, 3, 20, 0}, {31, 31, 31, 0}}, 10u, {4, 6, 5, 4, 5, 9, 7, 3}, 128},
+    {"SWORDSMAN", {{23, 23, 23, 0}, {10, 10, 10, 0}}, 12u, {4, 9, 4, 6, 4, 9, 7, 4}, 128},
+    {"DAVID", {{0, 11, 0, 0}, {23, 31, 4, 0}}, 7u, {2, 9, 0, 7, 4, 9, 7, 4}, 128},
+};
+
+DRIVER_PROFILE race_roster[16];
+
+static const sint32 menu_camera_pos[3] = {0, 0, 0};
+static const sint16 menu_camera_angle[3] = {0, 0, 2048};
+
 extern void sub_8002B2FC(void);
-extern void pres_80092D7C(void);
-extern void pres_8009B3E0(void);
-extern void pres_8008EFE0(void);
-extern void pres_8009EF04(uint32 mode);
-extern void pres_80091CA8(void);
+extern void menu_font_packets_init(void);
 extern uint32 draft_agent3_missing_8003D9AC(uint32 mode);
 extern uint32 draft_agent3_missing_8003D914(uint32 mode);
 extern sint32 draft_agent1_missing_clear_image(const sint16 *rectangle, uint32 red, uint32 green, uint32 blue);
 
-static void pres_load_allocated(uint32 path_word, uint32 buffer_word)
+MENU_ARCHIVE menu_cars, menu_flags, menu_logos;
+static uint32 menu_background_tim[5 + 512 * 256 / 2];
+
+static void menu_load_screen_tim(const char *path, uint32 *file, uint32 bytes, uint32 width, uint32 height)
 {
-    uint32 bytes = sub_800423EC((const char *)psx_addr(PRES32(path_word), 1u), 1u);
-    uint32 buffer = sub_80042544(bytes);
-    const char *path = (const char *)psx_addr(PRES32(path_word), 1u);
-    PRES32(buffer_word) = buffer;
-    sub_8004225C(path, buffer, bytes);
+    const uint8 *data = (const uint8 *)file;
+    draft_agent1_missing_diagnostic("LOADING %s\n", path);
+    if (data_file_read(path, file, bytes) != bytes || xport_load_le32(data) != 16u ||
+        xport_load_le32(data + 4u) != 2u || xport_load_le32(data + 8u) != bytes - 8u ||
+        xport_load_le16(data + 16u) != width || xport_load_le16(data + 18u) != height)
+        abort();
+}
+
+static MENU_ARCHIVE menu_load_archive(const char *path)
+{
+    MENU_ARCHIVE archive;
+    uint32 capacity = data_file_aligned_size(path, 1u);
+    uint8 *data = psx_addr(resource_heap_alloc_guest(capacity), capacity);
+    draft_agent1_missing_diagnostic("LOADING %s\n", path);
+    archive.bytes = data_file_read(path, data, capacity);
+    archive.data = data;
+    return archive;
+}
+
+RNC_RECORD menu_archive_record(const MENU_ARCHIVE *archive, const uint32 *offsets, uint32 count, uint32 index)
+{
+    uint32 i, start, end = archive->bytes;
+    if (index >= count || offsets[index] >= end)
+        abort();
+    start = offsets[index];
+    /* the flag directory is unsorted and can share records */
+    for (i = 0u; i < count; ++i)
+    {
+        if (offsets[i] > start && offsets[i] < end)
+            end = offsets[i];
+    }
+    return rnc_record(archive->data + start, end - start);
 }
 
 /* Full reachable CFG from PRES.BIN 80092410 through 80092798 */
-void pres_80092410(void)
+void menu_enter(void)
 {
-    uint32 allocation;
-    uint32 heap = PRES32(0x80065224u);
+    FUNCTION_MARKER(0x80092410u, "PRES.BIN");
+    uint32 allocation, img_bytes, tex_bytes;
     uint32 x, y;
     uint32 random, divisor;
-    char path[64];
     sint16 rectangle[4];
 
-    sub_8004250C(heap, 0x801FF400u - heap);
+    resource_heap_init_guest(0x800AFA60u);
     if (PRES32(0x80064C24u) == 0u)
     {
         sub_800237D8();
         PRES32(0x80064C24u) = 1u;
     }
-    sub_80039690(0x1101u);
-    sub_8003970C(2u);
-    allocation = sub_80042544(0x80000u);
-    sub_8004225C((const char *)psx_addr(0x800A20F8u, 1u), allocation, 0x80000u);
-    sub_80015238(allocation);
+    frame_init_ordering_tables(0x1101u);
+    projection_set_ot_depth_shift(2u);
+    allocation = resource_heap_alloc_guest(0x80000u);
+    img_bytes = sub_8004225C("FRONTEND\\STATIC.VRM", allocation, 0x80000u);
+    texture_upload_vram(psx_addr(allocation, img_bytes), img_bytes);
     draft_agent3_missing_8003D9AC(0u);
-    sub_8004261C(allocation);
+    resource_heap_release_guest(allocation);
 
-    PRES32(0x800ABAC0u) = sub_80042544(0x800u);
-    /* Both original sprintf formats contain only literal path characters */
-    strcpy(path, (const char *)psx_addr(0x800A210Cu, 1u));
-    sub_8004225C(path, PRES32(0x800ABAC0u), 0x800u);
-    sub_80039A4C(PRES32(0x800ABAC0u));
-    PRES32(0x800ABB70u) = sub_80018278();
-    PRES32(0x800ABBA0u) = 0u;
+    PRES32(0x800ABAC0u) = resource_heap_alloc_guest(0x800u);
+    tex_bytes = sub_8004225C("FRONTEND\\FRONTEND.TEX", PRES32(0x800ABAC0u), 0x800u);
+    texture_catalog_set(psx_addr(PRES32(0x800ABAC0u), tex_bytes), PRES32(0x800ABAC0u), tex_bytes);
+    vehicle_load_logos();
+    menu_commands.next = 0u;
     sub_8002B2FC();
 
-    pres_load_allocated(0x800A2028u, 0x800ABAF8u);
-    pres_load_allocated(0x800A1FCCu, 0x800ABB78u);
-    pres_load_allocated(0x800A1F98u, 0x800ABB60u);
-    pres_load_allocated(0x800A2050u, 0x800ABBB8u);
-    PRES32(0x800ABB28u) = 0u;
-    pres_80092D7C();
-    pres_8009B3E0();
-    pres_8008EFE0();
-    PRES32(0x800ABB80u) = PRES32(0x80064BE0u) == 0xFFFFFFFFu ? 0u : 13u;
-    allocation = PRES32(0x800ABB80u);
-    PRES32(0x800ABB30u) = 0xFFFFFFFFu;
+    menu_cars = menu_load_archive("FRONTEND\\CARS\\CARS.BIN");
+    menu_flags = menu_load_archive("FRONTEND\\FLAGS\\FLAGS.BIN");
+    menu_logos = menu_load_archive("FRONTEND\\LOGOS\\LOGOS.BIN");
+    {
+        const char *path = "FRONTEND\\SCREENS\\HSV.TIM";
+        if (data_file_size(path, 1u) != sizeof(paint_palette_tim))
+            abort();
+        menu_load_screen_tim(path, paint_palette_tim, sizeof(paint_palette_tim), 32u, 96u);
+    }
+    menu_flow.frame = 0u;
+    menu_font_packets_init();
+    menu_object_packets_init();
+    menu_model_packets_init();
+    menu_flow.scr = PRES32(0x80064BE0u) == 0xFFFFFFFFu ? 0u : 13u;
+    allocation = menu_flow.scr;
+    menu_flow.next_scr = 0xFFFFFFFFu;
     PRES32(0x800ABBA8u) = 0xFFFFFFFFu;
-    PRES32(0x800ABB68u) = 0u;
-    PRES32(0x800ABB58u) = 0u;
-    pres_8009EF04(allocation);
+    menu_flow.step = 0u;
+    menu_flow.route = 0u;
+    menu_open(allocation);
 
-    PRES32(0x800ABB40u) = sub_80042544(0x41000u);
-    strcpy(path, (const char *)psx_addr(0x800A2124u, 1u));
-    sub_8004225C(path, PRES32(0x800ABB40u), 0x40014u);
+    menu_load_screen_tim("FRONTEND\\SCREENS\\SKULL.TIM", menu_background_tim, sizeof(menu_background_tim), 512u, 256u);
     sub_8002B840();
     rectangle[2] = 512;
     rectangle[3] = 512;
@@ -84,135 +280,33 @@ void pres_80092410(void)
     rectangle[1] = 0;
     draft_agent1_missing_clear_image(rectangle, 0u, 0u, 0u);
     draft_agent3_missing_8003D914(1u);
-    sub_80039718(2u);
-    x = PRES32(0x80064BF0u);
-    y = PRES32(0x80064BF4u);
-    PRES16(0x80081A9Cu) = (uint16)x;
-    PRES16(0x80081B10u) = (uint16)x;
-    PRES16(0x80081A9Eu) = (uint16)y;
-    PRES16(0x80081B12u) = (uint16)y;
-    sub_800399D4();
-    sub_80039934();
-    sub_80020430(PRES32(0x80059758u));
-    pres_80091CA8();
+    frame_set_display_mode(2u);
+    x = game_settings.scr_x;
+    y = game_settings.scr_y;
+    frame_state.buffers[0].display.screen.x = (uint16)x;
+    frame_state.buffers[1].display.screen.x = (uint16)x;
+    frame_state.buffers[0].display.screen.y = (uint16)y;
+    frame_state.buffers[1].display.screen.y = (uint16)y;
+    frame_select_next_buffer();
+    frame_submit_environment();
+    music_play_track(sound_menu.track);
+    menu_run();
+    memset(&vehicle_models[0].current, 0, sizeof(vehicle_models[0].current));
+    memset(&menu_cars, 0, sizeof(menu_cars));
+    memset(&menu_flags, 0, sizeof(menu_flags));
+    memset(&menu_logos, 0, sizeof(menu_logos));
+    vehicle_release_logos();
     random = randPSX();
-    divisor = PRES32(0x80064D4Cu);
+    divisor = music_track_count;
     /* Preserve the original BREAK faults rather than invoking undefined C division */
     if (divisor == 0u || (random == 0x80000000u && divisor == 0xFFFFFFFFu))
         abort();
-    PRES32(0x80059758u) = (uint32)((int32_t)random % (int32_t)divisor);
-}
-
-uint32 pres_80092A50(uint32 font, uint32 character, uint32 pixels)
-{
-    uint32 descriptor = 0x800A21D0u + font * 144u;
-    uint32 columns = r_u8(descriptor + 6u);
-    uint32 texture;
-    uint32 stride, height, width, pixel;
-    int32_t column;
-    uint32 result;
-    uint32 start;
-    if (columns == 0u)
-        abort();
-    texture = PRES32(descriptor + 12u);
-    stride = ((r_u8(texture + 22u) + 3u) & 0x1FCu) >> 1;
-    height = r_u8(descriptor + 5u);
-    width = r_u8(descriptor + 4u);
-    start = pixels + (uint32)((int32_t)character % (int32_t)columns) * (width >> 1) + (uint32)((int32_t)character / (int32_t)columns) * height * stride;
-    result = width - 1u;
-    column = (int32_t)result;
-    while (column > 0)
-    {
-        uint32 row, nonzero = 0u;
-        for (row = 0u; row < height; ++row)
-        {
-            pixel = r_u8(start + (uint32)(column / 2) + row * stride);
-            pixel = (column & 1) ? pixel & 15u : pixel >> 4;
-            if (pixel != 0u)
-                ++nonzero;
-        }
-        if (nonzero == 0u)
-            --result;
-        --column;
-        if (nonzero != 0u)
-            break;
-    }
-    return result;
-}
-
-void pres_80092BD4(void)
-{
-    uint32 font;
-    for (font = 0u; font < 3u; ++font)
-    {
-        uint32 descriptor = 0x800A21D0u + font * 144u;
-        uint32 texture = sub_80039ADC(PRES32(descriptor));
-        uint32 width, height, pixels, character;
-        uint32 page;
-        sint16 rectangle[4];
-        PRES32(descriptor + 12u) = texture;
-        width = (r_u8(texture + 22u) + 3u) & 0xFFFCu;
-        height = r_u8(texture + 23u);
-        pixels = sub_80042544((width >> 1) * height);
-        texture = PRES32(descriptor + 12u);
-        rectangle[0] = (sint16)((r_u8(texture + 24u) >> 2) + ((r_u16(texture + 8u) << 6) & 0x3FFu));
-        texture = PRES32(descriptor + 12u);
-        page = r_u16(texture + 8u);
-        rectangle[1] = (sint16)(r_u8(texture + 25u) + ((page << 4) & 0x100u) + ((page >> 2) & 0x200u));
-        rectangle[2] = (sint16)(width >> 2);
-        rectangle[3] = (sint16)height;
-        StoreImage((PSX_RECT *)rectangle, (uint32 *)psx_addr(pixels, 1u));
-        draft_agent3_missing_8003D9AC(0u);
-        for (character = 0u; character < 128u; ++character)
-        {
-            uint32 measured = pres_80092A50(font, character, pixels);
-            w_u8(descriptor + 16u + character, (uint8)(measured - r_u8(descriptor + 7u)));
-        }
-        w_u8(descriptor + 16u, (uint8)(r_u8(descriptor + 4u) >> 1));
-        sub_8004261C(pixels);
-    }
-}
-
-void pres_80092D7C(void)
-{
-    uint32 packets, index;
-    pres_80092BD4();
-    packets = sub_80042544(0xCB20u);
-    PRES32(0x800ABBE8u) = packets;
-    for (index = 0u; index < 1000u; ++index)
-    {
-        w_u8(packets + index * 52u + 3u, 12u);
-        w_u8(packets + index * 52u + 7u, 0x3Eu);
-    }
-}
-
-void pres_8009279C(void)
-{
-    uint32 buttons = r_u16(0x80065524u);
-    uint32 command = 0u;
-    if (buttons & 0x4000u)
-        command = 1u;
-    else if (buttons & 0x1000u)
-        command = 4u;
-    else if (buttons & 0x8000u)
-        command = 2u;
-    else if (buttons & 0x2000u)
-        command = 3u;
-    if (command != 0u)
-    {
-        w_u8(0x800ABB00u + PRES32(0x800ABBA0u), (uint8)command);
-        PRES32(0x800ABBA0u) = PRES32(0x800ABBA0u) + 1u;
-    }
-    PRES32(0x800ABBA0u) &= 15u;
+    sound_menu.track = (uint32)((int32_t)random % (int32_t)divisor);
 }
 
 extern void pres_80012D48(void);
-extern void pres_80091040(void);
-extern void pres_80092DD4(void);
-extern void pres_800A0080(uint32 menu);
-extern void pres_80092854(void);
-extern void pres_8009DA08(void);
-extern uint32 draft_agent3_missing_8003DC58(uint32 rectangle, const void *pixels);
+
+extern void menu_font_packets_begin(void);
 
 static uint32 pres_signed_remainder(uint32 numerator, uint32 denominator)
 {
@@ -221,33 +315,9 @@ static uint32 pres_signed_remainder(uint32 numerator, uint32 denominator)
     return (uint32)((int32_t)numerator % (int32_t)denominator);
 }
 
-/* Copy each original load group before its corresponding store group */
-static void pres_copy_record(uint32 destination, uint32 source)
+void menu_run(void)
 {
-    uint32 block;
-    for (block = 0u; block < 32u; block += 16u)
-    {
-        uint32 a = r_u32(source + block);
-        uint32 b = r_u32(source + block + 4u);
-        uint32 c = r_u32(source + block + 8u);
-        uint32 d = r_u32(source + block + 12u);
-        w_u32(destination + block, a);
-        w_u32(destination + block + 4u, b);
-        w_u32(destination + block + 8u, c);
-        w_u32(destination + block + 12u, d);
-    }
-    {
-        uint32 a = r_u32(source + 32u);
-        uint32 b = r_u32(source + 36u);
-        uint32 c = r_u32(source + 40u);
-        w_u32(destination + 32u, a);
-        w_u32(destination + 36u, b);
-        w_u32(destination + 40u, c);
-    }
-}
-
-void pres_80091CA8(void)
-{
+    FUNCTION_MARKER(0x80091CA8u, "PRES.BIN");
     uint32 index = 0u;
     uint32 columns, rows;
     uint32 previous_tick;
@@ -255,74 +325,74 @@ void pres_80091CA8(void)
     uint32 selection_base = 0u;
     uint32 selected, mode;
     pres_80012D48();
-    PRES32(0x800ABBB0u) = 0u;
+    menu_flow.race_requested = 0u;
     PRES32(0x80064A28u) = 0u;
     previous_tick = (uint32)VSync(-1);
-    pres_80091040();
-    columns = PRES32(0x800A20C4u);
-    rows = PRES32(0x800A20C8u);
+    menu_grid_init();
+    columns = MENU_GRID_TYPES;
+    rows = MENU_GRID_PER_TYPE;
     if ((int32_t)(columns * rows) > 0)
     {
         do
         {
             uint32 column = pres_signed_remainder(index, columns);
-            if (r_u8(PRES32(0x800A20B8u) + column) != 0u)
+            if (menu_grid.remaining[column] != 0u)
             {
-                uint32 horizontal = pres_signed_remainder(index, PRES32(0x800A20BCu));
-                uint32 row = PRES32(0x800A20C0u) - 1u;
+                uint32 horizontal = pres_signed_remainder(index, MENU_GRID_COLS);
+                uint32 row = MENU_GRID_ROWS - 1u;
                 while ((int32_t)row >= 0)
                 {
-                    uint32 address = PRES32(0x800A20B4u) + horizontal + row * PRES32(0x800A20BCu);
-                    if (r_u8(address) == 0u)
+                    uint8 *cell = menu_grid.cell + horizontal + row * MENU_GRID_COLS;
+                    if (*cell == 0u)
                     {
-                        w_u8(address, (uint8)(column + 1u));
+                        *cell = (uint8)(column + 1u);
                         break;
                     }
                     --row;
                 }
                 {
-                    uint32 address = PRES32(0x800A20B8u) + column;
-                    w_u8(address, (uint8)(r_u8(address) - 1u));
+                    uint8 *count = menu_grid.remaining + column;
+                    *count = (uint8)(*count - 1u);
                 }
             }
-            columns = PRES32(0x800A20C4u);
-            rows = PRES32(0x800A20C8u);
+            columns = MENU_GRID_TYPES;
+            rows = MENU_GRID_PER_TYPE;
             ++index;
         } while ((int32_t)index < (int32_t)(columns * rows));
     }
-    while (PRES32(0x800ABBB0u) == 0u)
+    while (menu_flow.race_requested == 0u)
     {
-        sint16 rectangle[4];
+        PSX_RECT rectangle;
         uint32 now;
-        sub_8003A578();
-        sub_800399D4();
-        sub_80039908();
-        sub_8003C034((const sint32 *)psx_addr(0x800A20D8u, 12u));
-        sub_8003C1F8(0x800A20F0u);
-        pres_80092DD4();
+        pads_sample();
+        frame_select_next_buffer();
+        frame_begin_draw();
+        camera_set_pos(menu_camera_pos);
+        camera_set_angles(menu_camera_angle);
+        menu_font_packets_begin();
         {
-            uint32 menu = PRES32(0x800ABB80u);
-            PRES32(0x800A23E0u) = 0u;
-            pres_800A0080(menu);
+            uint32 menu = menu_flow.scr;
+            menu_fonts.context.active_pad = 0u;
+            menu_update(menu);
         }
-        PRES32(0x800ABB28u) += 1u;
-        pres_8009279C();
-        pres_80092854();
-        if (PRES32(0x800ABB80u) == 0u)
+        menu_flow.frame += 1u;
+        menu_record_commands();
+        menu_check_unlock_sequence();
+        if (menu_flow.scr == 0u)
         {
             uint32 countdown = PRES32(0x80064B60u);
             if (countdown == 0u)
             {
-                PRES32(0x80064B5Cu) = 1u;
-                PRES32(0x800ABBB0u) = 1u;
+                race_flow.attract_active = 1u;
+                menu_flow.race_requested = 1u;
                 PRES32(0x80064B60u) = 1800u;
             }
             else
                 PRES32(0x80064B60u) = countdown - 1u;
         }
-        if (r_u16(0x80065524u) != 0u)
+        if (pad_inputs[0].pressed != 0u)
             PRES32(0x80064B60u) = 1800u;
-        sub_800200E0();
+        music_poll();
         draft_agent3_missing_8003D9AC(0u);
         do
         {
@@ -330,46 +400,38 @@ void pres_80091CA8(void)
         } while ((int32_t)(now - previous_tick) <= 0);
         previous_tick = (uint32)VSync(-1);
         sub_80042E98(1u);
-        sub_80039934();
+        frame_submit_environment();
         {
-            uint32 pixels = PRES32(0x800ABB40u);
-            uint32 display = PRES32(0x80065128u);
-            rectangle[3] = 256;
-            rectangle[2] = 512;
-            rectangle[0] = 0;
-            rectangle[1] = (sint16)(display << 8);
-            LoadImagePSX((PSX_RECT *)rectangle, (uint32 *)psx_addr(pixels + 20u, 1u));
+            rectangle.h = 256;
+            rectangle.w = 512;
+            rectangle.x = 0;
+            rectangle.y = (sint16)(frame_state.buffer_index << 8);
+            if (gpu_load_image_span(&rectangle, menu_background_tim + 5, sizeof(menu_background_tim) - 20u) < 0)
+                abort();
         }
-        pres_8009DA08();
-        sub_80039A10();
+        menu_objects_draw();
+        frame_submit_ordering_table();
     }
     {
-        uint32 first = PRES32(0x80059740u);
-        uint32 selected_player = PRES32(0x80059744u);
-        uint32 source;
-        PRES32(0x80065214u) = 1u;
-        PRES32(0x80065210u) = selected_player;
-        PRES32(0x80065234u) = first;
-        source = 0x800594CCu + selected_player * 32u;
-        memcpy(psx_addr(0x800A9BC4u, 4u), psx_addr(source, 4u), 4u);
-        source = 0x800594D0u + PRES32(0x80059744u) * 32u;
-        memcpy(psx_addr(0x800A9BC8u, 4u), psx_addr(source, 4u), 4u);
-        pres_copy_record(0x800661BCu, 0x800A9BB0u);
-        PRES32(0x800661D8u) = PRES32(0x8005978Cu);
+        uint32 first = game_selection.track;
+        uint32 selected_player = game_selection.vehicle;
+        race_config.selection_ready = 1u;
+        race_config.primary_vehicle = selected_player;
+        race_config.selected_track = first;
+        race_roster[0] = driver_profiles[0];
+        memcpy(race_roster[0].colors, vehicle_paints[0][selected_player].colors, sizeof(race_roster[0].colors));
+        race_roster[0].logo = vehicle_decals[0];
     }
-    if (PRES32(0x8005973Cu) == 2u)
+    if (game_selection.player_count == 2u)
     {
-        uint32 selected_player = PRES32(0x80059744u);
-        uint32 source = 0x800595CCu + selected_player * 32u;
-        memcpy(psx_addr(0x800A9BF0u, 4u), psx_addr(source, 4u), 4u);
-        source = 0x800595D0u + selected_player * 32u;
-        memcpy(psx_addr(0x800A9BF4u, 4u), psx_addr(source, 4u), 4u);
-        pres_copy_record(0x800661E8u, 0x800A9BDCu);
+        uint32 selected_player = game_selection.vehicle;
+        race_roster[1] = driver_profiles[1];
+        memcpy(race_roster[1].colors, vehicle_paints[1][selected_player].colors, sizeof(race_roster[1].colors));
         players = 2u;
-        PRES32(0x80066204u) = PRES32(0x80059790u);
+        race_roster[1].logo = vehicle_decals[1];
     }
-    mode = PRES32(0x80059738u);
-    selected = PRES32(0x80059744u);
+    mode = game_selection.mode;
+    selected = game_selection.vehicle;
     switch (mode)
     {
         case 0u:
@@ -423,5 +485,7 @@ void pres_80091CA8(void)
             break;
     }
     for (index = selection_base + players; (int32_t)index < (int32_t)(selection_base + 16u); ++index)
-        pres_copy_record(0x800661BCu + (index - selection_base) * 44u, 0x800A9BB0u + index * 44u);
+    {
+        race_roster[index - selection_base] = driver_profiles[index];
+    }
 }

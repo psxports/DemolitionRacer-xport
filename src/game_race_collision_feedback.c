@@ -4,7 +4,7 @@ extern uint32 sub_8001EA08(uint32 sound, sint32 voice, sint32 volume, sint32 fre
 
 uint32 sub_8001CF18(uint32 owner, sint32 strength, const VECTOR *position)
 {
-    sint32 previous = (sint32)r_u32(0x800740F0u);
+    sint32 previous = (sint32)sound_voices[10u].gain;
     uint32 raised;
     /* Original owner argument is unused */
     if (previous <= 0)
@@ -12,6 +12,6 @@ uint32 sub_8001CF18(uint32 owner, sint32 strength, const VECTOR *position)
     raised = strength < previous ? 1u : 0u;
     if (raised != 0u)
         strength = previous;
-    w_u32(0x800740F0u, (uint32)strength);
+    sound_voices[10u].gain = (uint32)strength;
     return raised;
 }

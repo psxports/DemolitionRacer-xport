@@ -49,8 +49,7 @@ void sub_800437BC(void);
 void sub_80047254(void);
 sint32 sub_800582C8(sint32 mode);
 sint32 sub_800584A8(void);
-uint32 sub_8001E13C(void);
-uint32 sub_80041E24(uint32 path);
+uint32 audio_init(void);
 void sub_8002B88C(uint32 buffer, uint32 path);
 void sub_8003BC14(void);
 void sub_8003AAFC(uint32 value);
@@ -58,10 +57,8 @@ void sub_8001E320(uint32 value);
 uint32 sub_8004225C(const char *path, uint32 buffer, uint32 capacity);
 void dr_overlay_call(uint32 entry);
 uint32 sub_8001DE6C();
-uint32 sub_800161CC();
 uint32 sub_80014BC4();
-uint32 sub_800151DC();
-uint32 sub_8003A448(void);
+uint32 pads_init(void);
 
 sint32 sub_8004BA44(uint32 position)
 {
@@ -252,26 +249,34 @@ void sub_80015E38(void)
     SetGraphDebug(0);
     DrawSync(0);
     InitGeom();
-    sub_8001E13C();
+    audio_init();
     SetDispMask(0);
     ClearImage((PSX_RECT *)psx_addr(0x80064C28u, sizeof(PSX_RECT)), 0u, 0u, 0u);
-    w_u32(0x80065220u, 0x800C8D28u);
-    w_u32(0x80065224u, 0x800AFA60u);
     w_u32(0x80065238u, 0x800C8D28u);
-    sub_80041E24(0x800102A0u);
+    data_catalog_load();
     sub_8002B88C(r_u32(0x80065238u), 0x800102ACu);
     sub_8002B6CC();
-    sub_8001C958();
+    audio_load_main_bank();
     sub_8003BC14();
     sub_8003AAFC(1u);
     sub_8001E320(0x1000u);
-    w_u32(0x80065214u, 0u);
+    race_config.selection_ready = 0u;
     for (;;)
     {
         uint32 level, inverted, setting, demo_mode;
         if (r_u32(0x80064C20u) == 0u)
         {
             sub_8004225C((const char *)psx_addr(0x800102BCu, 1u), r_u32(0x80010004u), 0x64000u);
+            memset(&menu_font, 0, sizeof(menu_font));
+            menu_fonts = menu_font_defaults;
+            menu_font_palette = menu_font_palette_defaults;
+            memset(&paint_packets, 0, sizeof(paint_packets));
+            memset(&menu_wave, 0, sizeof(menu_wave));
+            memset(&menu_nav, 0, sizeof(menu_nav));
+            memset(&menu_flow, 0, sizeof(menu_flow));
+            memset(&menu_commands, 0, sizeof(menu_commands));
+            memset(&menu_grid, 0, sizeof(menu_grid));
+            memset(&menu_objects, 0, sizeof(menu_objects));
             if (r_u32(0x80064B64u) == 0u)
             {
                 dr_overlay_call(0x8008FD38u);
@@ -288,48 +293,74 @@ void sub_80015E38(void)
         {
             sub_8001DE6C();
             sub_8004225C((const char *)psx_addr(0x800102C8u, 1u), r_u32(0x80010000u), 0x7D000u);
-            level = r_u32(0x80065234u) + 1u;
-            inverted = (r_u32(0x8005973Cu) ^ 1u) != 0u;
-            setting = r_u32(0x8005976Cu);
-            demo_mode = r_u32(0x80064B5Cu);
-            w_u32(0x80064C04u, level);
-            w_u32(0x80064C08u, level);
-            w_u32(0x800593A8u, inverted);
-            w_u32(0x80064C14u, inverted);
-            w_u32(0x80064B68u, setting);
+            race_input = race_input_defaults;
+            memset(&pause_screen, 0, sizeof(pause_screen));
+            memset(&hud_textures, 0, sizeof(hud_textures));
+            hud_layout = NULL;
+            memset(&hud_lap_flash, 0, sizeof(hud_lap_flash));
+            memset(&hud_wrong_way, 0, sizeof(hud_wrong_way));
+            memset(&hud_popups, 0, sizeof(hud_popups));
+            memset(&hud_timer, 0, sizeof(hud_timer));
+            memset(&hud_stats_packets, 0, sizeof(hud_stats_packets));
+            memset(&hud_panel_packets, 0, sizeof(hud_panel_packets));
+            memset(&hud_speed_packets, 0, sizeof(hud_speed_packets));
+            memset(hud_backdrop, 0, sizeof(hud_backdrop));
+            hud_health_flash_tick = 0u;
+            memset(hud_counter.digit, 0, sizeof(hud_counter.digit));
+            memset(&hud_palette.normal, 0, sizeof(hud_palette.normal));
+            memset(&hud_palette.filtered, 0, sizeof(hud_palette.filtered));
+            hud_start = hud_start_defaults;
+            race_clock.elapsed = 0u;
+            memset(&flare, 0, sizeof(flare));
+            memset(surface_effects.emitter, 0, sizeof(surface_effects.emitter));
+            surface_effects.next_slot = 0u;
+            wheel_contact_offset = 0;
+            memset(&track_samples, 0, sizeof(track_samples));
+            memset(&level_models, 0, sizeof(level_models));
+            level_reset_water();
+            effects_reset();
+            level = race_config.selected_track + 1u;
+            inverted = (game_selection.player_count ^ 1u) != 0u;
+            setting = game_settings.split_vertical;
+            demo_mode = race_flow.attract_active;
+            race_config.requested_level = level;
+            race_config.level = level;
+            race_config.split_active = inverted;
+            race_config.last_local_player = inverted;
+            race_config.split_vertical = setting;
             if (demo_mode != 0u)
             {
                 uint32 random, quotient, index;
-                w_u16(0x8007AA3Eu, 1u);
+                replay.attract_marker = 1u;
                 random = randPSX();
                 quotient = (uint32)(((uint64)random * 0xCCCCCCCDu) >> 32) >> 3;
-                index = r_u8(0x80059A1Cu + random - quotient * 10u);
-                w_u32(0x80064C04u, index);
-                w_u32(0x80064C08u, index);
+                index = track_attract_levels[random - quotient * 10u];
+                race_config.requested_level = index;
+                race_config.level = index;
                 random = randPSX();
-                w_u32(0x80065210u, (uint32)((sint32)random % 8));
-                w_u32(0x800593A8u, 0u);
-                w_u32(0x8005973Cu, 1u);
-                w_u32(0x80064C14u, 0u);
+                race_config.primary_vehicle = (uint32)((sint32)random % 8);
+                race_config.split_active = 0u;
+                game_selection.player_count = 1u;
+                race_config.last_local_player = 0u;
             }
-            w_u32(0x800593A4u, r_u8(0x800599FBu + r_u32(0x80064C08u)));
+            race_config.environment_variant = r_u8(0x800599FBu + race_config.level);
             do
             {
-                uint32 selection = (uint32)((sint32)(r_u32(0x80064C08u) - 1u) % 15);
+                uint32 selection = (uint32)((sint32)(race_config.level - 1u) % 15);
                 uint32 loading_buffer = r_u32(0x80065238u);
                 uint32 loading_path = r_u32(0x800596FCu + (selection << 2));
                 sub_8002B88C(loading_buffer, loading_path);
                 sub_8002B6CC();
-                w_u32(0x80064C18u, 0u);
-                sub_800161CC();
-                w_u32(0x80065248u, 0u);
-                w_u32(0x80065110u, 0u);
+                race_config.reset_words[1] = 0u;
+                race_apply_options();
+                race_config.reset_words[0] = 0u;
+                race_flow.replay_active = 0u;
                 sub_80014BC4();
                 w_u32(0x80064B58u, 0u);
                 sub_8002B840();
-                sub_800151DC();
-            } while (r_u8(0x80064EA0u) == 1u || r_u8(0x80064EA1u) == 1u);
-            w_u32(0x80064B5Cu, 0u);
+                race_run();
+            } while (race_flow.replay_requested == 1u || race_flow.repeat_requested == 1u);
+            race_flow.attract_active = 0u;
         }
         sub_8002B88C(r_u32(0x80065238u), 0x800102D4u);
         sub_8002B6CC();
@@ -339,7 +370,7 @@ void sub_80015E38(void)
 uint32 sub_80041C3C(uint32 path, uint32 destination, uint32 capacity)
 {
     FUNCTION_MARKER(0x80041C3Cu, "SLUS_009.69");
-    return dr_data_read((const char *)psx_addr(path, 1u), destination, capacity);
+    return data_file_read((const char *)psx_addr(path, 1u), psx_addr(destination, capacity), capacity);
 }
 
 uint32 sub_800237D8(void)
@@ -369,7 +400,7 @@ uint32 sub_800237D8(void)
     EnableEventPSX(r_u32(0x80065314u));
     EnableEventPSX(r_u32(0x80065318u));
     sub_800437BC();
-    return sub_8003A448();
+    return pads_init();
 }
 
 sint32 sub_8004B8BC(uint32 destination, uint32 words)
@@ -402,22 +433,21 @@ sint32 sub_800584A8(void)
     return (sint32)xport_bios_start_card();
 }
 
-uint32 sub_8003A448(void);
+uint32 pads_init(void);
 uint32 sub_80056C54(void);
-uint32 sub_8001E13C(void);
+uint32 audio_init(void);
 uint32 sub_8004B294(void);
 sint32 sub_8001FE94(void);
 uint32 sub_80058C38(uint32 owner);
 uint32 sub_8004B89C(const uint8 *volume);
-uint32 sub_80041E24(uint32 path);
 void sub_8002B88C(uint32 buffer, uint32 path);
-uint32 sub_80039718(uint32 mode);
+uint32 frame_set_display_mode(uint32 mode);
 uint32 sub_8004F3B0(void);
-uint32 sub_8003BF0C(uint32 x, uint32 y, uint32 incoming_v0);
+uint32 projection_set_center(uint32 x, uint32 y, uint32 incoming_v0);
 void sub_8004FACC(uint32 x, uint32 y);
-uint32 sub_8003BC1C(void);
+uint32 projection_update_frustum(void);
 uint32 sub_8003B674(uint32 remainder);
-uint32 sub_800399D4(void);
+uint32 frame_select_next_buffer(void);
 void xport_missing_pad_cleanup_callback(uint32 target, uint32 owner);
 void xport_missing_guest_sprintf_format(char *destination, uint32 format_address);
 uint32 xport_missing_pad_owner_callback(uint32 target, uint32 owner);
@@ -427,7 +457,7 @@ uint32 SysEnqIntRP(uint32 priority, uint32 node);
 uint32 ChangeClearRCnt(uint32 counter, uint32 mode);
 uint32 sub_80057160(uint32 owner, sint32 value);
 uint32 sub_8004F39C(uint32 value);
-uint32 sub_80039934(void);
+uint32 frame_submit_environment(void);
 uint32 sub_8004225C(const char *path, uint32 buffer, uint32 capacity);
 uint32 _SpuInit(uint32 mode);
 sint32 CD_vol(CdlATV *volume);
@@ -438,13 +468,7 @@ sint32 CdControlBPSX(uint8 command, uint8 *parameter, uint8 *result);
 sint32 CdRead(sint32 count, uint32 *destination, sint32 mode);
 sint32 CdReadSync(sint32 mode, uint8 *result);
 
-uint32 sub_8003A448(void)
-{
-    FUNCTION_MARKER(0x8003A448u, "SLUS_009.69");
-    PadInitDirect((uint8 *)psx_addr(0x80081B20u, 0x22u), (uint8 *)psx_addr(0x80081B42u, 0x22u));
-    PadStartCom();
-    return bzeroPSX(0x800654F8u, 8u);
-}
+
 
 uint32 sub_80056C54(void)
 {
@@ -473,11 +497,11 @@ uint32 sub_80056C54(void)
     return 1u;
 }
 
-uint32 sub_8001E13C(void)
+uint32 audio_init(void)
 {
     FUNCTION_MARKER(0x8001E13Cu, "SLUS_009.69");
-    uint32 initialized = r_u8(0x80064D28u);
-    uint32 volume_word = r_u32(0x80064D2Cu);
+    uint32 initialized = sound_control.initialized;
+    uint32 volume_word = sound_control.boot_mix_word;
     uint8 volume[4];
     uint32 voice;
     volume[0] = (uint8)volume_word;
@@ -486,17 +510,17 @@ uint32 sub_8001E13C(void)
     volume[3] = (uint8)(volume_word >> 24);
     if (initialized != 0u)
         return initialized;
-    w_u8(0x80064D28u, 1u);
+    sound_control.initialized = 1u;
     sub_8004B294();
-    SpuInitMalloc(0x30, (char *)psx_addr(0x80073DF0u, 0x31u * 8u));
-    w_u16(0x80073F7Cu, 0x3FFCu);
-    w_u16(0x80073F7Eu, 0x3FFCu);
-    w_u32(0x80073F78u, 3u);
-    SpuSetCommonAttr((SpuCommonAttr *)psx_addr(0x80073F78u, sizeof(SpuCommonAttr)));
+    SpuInitMalloc(0x30, (char *)sound_spu_heap_records);
+    sound_common_attributes.mvol.left = 0x3FFC;
+    sound_common_attributes.mvol.right = 0x3FFC;
+    sound_common_attributes.mask = 3u;
+    SpuSetCommonAttr(&sound_common_attributes);
     sub_8001FE94();
     sub_8004B89C(volume);
     for (voice = 0u; voice < 24u; ++voice)
-        memset(psx_addr(0x80073FA0u + 0x20u * voice, 0x20u), 0, 0x20u);
+        memset(sound_voices + voice, 0, sizeof(*sound_voices));
     return 0u;
 }
 
@@ -555,15 +579,9 @@ uint32 sub_8004B89C(const uint8 *volume)
     return 1u;
 }
 
-uint32 sub_80041E24(uint32 path)
-{
-    FUNCTION_MARKER(0x80041E24u, "SLUS_009.69");
-    return dr_data_catalog();
-}
-
 void sub_8002B88C(uint32 buffer, uint32 path)
 {
-    uint32 vertical, horizontal, index, destination, offset, image;
+    uint32 vertical, horizontal, index, image;
     uint16 value;
     char pathname[64];
     PSX_RECT rectangle;
@@ -571,26 +589,24 @@ void sub_8002B88C(uint32 buffer, uint32 path)
     VSync(0);
     DrawSync(0);
     SetDispMask(0);
-    sub_80039718(0u);
+    frame_set_display_mode(0u);
     image = buffer + 0x14u;
-    sub_800399D4();
-    vertical = r_u32(0x80064BF4u);
-    horizontal = r_u32(0x80064BF0u);
-    index = r_u32(0x80065128u);
-    w_u16(0x80081A9Eu, (uint16)vertical);
-    w_u16(0x80081B12u, (uint16)vertical);
-    destination = r_u32(0x80065118u);
-    w_u16(0x80081A9Cu, (uint16)horizontal);
-    w_u16(0x80081B10u, (uint16)horizontal);
-    offset = (index ^ 1u) * 0x74u;
-    value = r_u16(0x80081A3Au + offset);
-    w_u16(destination + 2u, value);
-    value = r_u16(0x80081A42u + offset);
-    w_u16(destination + 10u, value);
-    sub_80039934();
+    frame_select_next_buffer();
+    vertical = game_settings.scr_y;
+    horizontal = game_settings.scr_x;
+    index = frame_state.buffer_index;
+    frame_state.buffers[0].display.screen.y = (sint16)(uint16)((uint16)vertical);
+    frame_state.buffers[1].display.screen.y = (sint16)(uint16)((uint16)vertical);
+    frame_state.buffers[0].display.screen.x = (sint16)(uint16)((uint16)horizontal);
+    frame_state.buffers[1].display.screen.x = (sint16)(uint16)((uint16)horizontal);
+    value = (uint16)frame_state.buffers[index ^ 1u].draw.clip.y;
+    frame_state.current->draw.clip.y = (sint16)value;
+    value = (uint16)frame_state.buffers[index ^ 1u].draw.ofs[1];
+    frame_state.current->draw.ofs[1] = (sint16)value;
+    frame_submit_environment();
     strcpy(pathname, (const char *)psx_addr(path, 1u));
     sub_8004225C(pathname, buffer, 0x28800u);
-    index = r_u32(0x80065128u);
+    index = frame_state.buffer_index;
     rectangle.w = 320;
     rectangle.h = 256;
     rectangle.x = 0;
@@ -608,78 +624,6 @@ void sub_8002B88C(uint32 buffer, uint32 path)
     SetDispMask(1);
 }
 
-uint32 sub_80039718(uint32 mode)
-{
-    uint32 video_mode, table, offset, i, width, height, incoming_v0;
-    sint32 x, y, w, h;
-    uint16 value;
-    FUNCTION_MARKER(0x80039718u, "SLUS_009.69");
-    video_mode = r_u32(0x80065130u);
-    w_u32(0x8006516Cu, 0x1000u);
-    if (video_mode != 0u)
-    {
-        table = 0x8005AACCu + mode * 30u;
-        w_u32(0x80065124u, 50u);
-        sub_8004F39C(1u);
-    }
-    else
-    {
-        table = 0x8005AB44u + mode * 30u;
-        w_u32(0x80065124u, 60u);
-    }
-    x = (sint16)r_u16(table);
-    y = (sint16)r_u16(table + 2u);
-    w = (sint16)r_u16(table + 8u);
-    h = (sint16)r_u16(table + 10u);
-    SetDefDrawEnv((DRAWENV *)psx_addr(0x80081A38u, sizeof(DRAWENV)), x, y, w, h);
-    x = (sint16)r_u16(table + 4u);
-    y = (sint16)r_u16(table + 6u);
-    w = (sint16)r_u16(table + 8u);
-    h = (sint16)r_u16(table + 10u);
-    SetDefDrawEnv((DRAWENV *)psx_addr(0x80081AACu, sizeof(DRAWENV)), x, y, w, h);
-    x = (sint16)r_u16(table + 4u);
-    y = (sint16)r_u16(table + 6u);
-    w = (sint16)r_u16(table + 12u);
-    h = (sint16)r_u16(table + 14u);
-    SetDefDispEnv((DISPENV *)psx_addr(0x80081A94u, sizeof(DISPENV)), x, y, w, h);
-    x = (sint16)r_u16(table);
-    y = (sint16)r_u16(table + 2u);
-    w = (sint16)r_u16(table + 12u);
-    h = (sint16)r_u16(table + 14u);
-    SetDefDispEnv((DISPENV *)psx_addr(0x80081B08u, sizeof(DISPENV)), x, y, w, h);
-    width = (uint32)(sint32)(sint16)r_u16(table + 8u);
-    height = (uint32)(sint32)(sint16)r_u16(table + 10u);
-    x = (sint16)r_u16(table + 22u);
-    y = (sint16)r_u16(table + 24u);
-    w_u32(0x8006511Cu, width);
-    w_u32(0x80065120u, height);
-    w_u32(0x80065168u, (uint32)x);
-    w_u32(0x80065164u, (uint32)y);
-    for (i = 0u, offset = 0u; i < 2u; ++i, offset += 0x74u)
-    {
-        value = r_u16(table + 26u);
-        w_u8(0x80081A50u + offset, (uint8)value);
-        w_u8(0x80081A51u + offset, 0u);
-        w_u8(0x80081A52u + offset, 0u);
-        w_u8(0x80081A53u + offset, 0u);
-        value = r_u16(table + 28u);
-        w_u8(0x80081A4Eu + offset, (uint8)value);
-        value = r_u16(table + 16u);
-        w_u16(0x80081A9Cu + offset, value);
-        value = r_u16(table + 18u);
-        w_u16(0x80081A9Eu + offset, value);
-        value = r_u16(table + 20u);
-        w_u16(0x80081AA0u + offset, value);
-        value = r_u16(table + 10u);
-        w_u16(0x80081AA2u + offset, value);
-    }
-    width = r_u32(0x8006511Cu);
-    height = r_u32(0x80065120u);
-    w_u32(0x80065138u, mode);
-    incoming_v0 = height >> 31;
-    sub_8003BF0C((uint32)((sint32)width / 2), (uint32)((sint32)height / 2), incoming_v0);
-    return sub_8003BC1C();
-}
 
 uint32 sub_8004F3B0(void)
 {
@@ -687,14 +631,6 @@ uint32 sub_8004F3B0(void)
     return r_u32(0x8005F2F8u);
 }
 
-uint32 sub_8003BF0C(uint32 x, uint32 y, uint32 incoming_v0)
-{
-    FUNCTION_MARKER(0x8003BF0Cu, "SLUS_009.69");
-    sub_8004FACC(x, y);
-    w_u32(0x80065154u, x);
-    w_u32(0x80065158u, y);
-    return incoming_v0;
-}
 
 void sub_8004FACC(uint32 x, uint32 y)
 {
@@ -703,100 +639,6 @@ void sub_8004FACC(uint32 x, uint32 y)
     xport_gte_write_control(25u, y << 16);
 }
 
-uint32 sub_8003BC1C(void)
-{
-    FUNCTION_MARKER(0x8003BC1Cu, "SLUS_009.69");
-    uint32 width_word = r_u32(0x8006511Cu);
-    uint32 width_scale = r_u32(0x80065168u);
-    uint32 product = width_word * width_scale;
-    uint32 scale;
-    uint32 width_adjusted, height_adjusted;
-    uint32 width, height, lens, lens_square, square;
-    uint32 denominator, numerator, first, second, divisor, projected_first, projected_second;
-    if ((sint32)product < 0)
-        product += 0xFFFu;
-    scale = r_u32(0x8006516Cu);
-    width_adjusted = (uint32)((sint32)product >> 12) * scale;
-    if ((sint32)width_adjusted < 0)
-        width_adjusted += 0xFFFu;
-    product = r_u32(0x80065120u);
-    product *= r_u32(0x80065164u);
-    width = (uint32)((sint32)width_adjusted >> 12);
-    if ((sint32)product < 0)
-        product += 0xFFFu;
-    height_adjusted = (uint32)((sint32)product >> 12) * scale;
-    square = width * width;
-    if ((sint32)height_adjusted < 0)
-        height_adjusted += 0xFFFu;
-    lens = r_u32(0x80065150u);
-    height = (uint32)((sint32)height_adjusted >> 12);
-    if ((sint32)square < 0)
-        square += 3u;
-    lens_square = lens * lens;
-    denominator = sub_8003B674((uint32)((sint32)square >> 2) + lens_square);
-    lens <<= 12;
-    divisor = denominator;
-    if (divisor == 0u)
-        xport_mips_break(7u);
-    if (divisor == 0xFFFFFFFFu && lens == 0x80000000u)
-        xport_mips_break(6u);
-    first = (uint32)((sint32)lens / (sint32)divisor);
-    numerator = 0u - ((uint32)((sint32)(width + (width_adjusted >> 31)) >> 1) << 12);
-    if (divisor == 0u)
-        xport_mips_break(7u);
-    if (divisor == 0xFFFFFFFFu && numerator == 0x80000000u)
-        xport_mips_break(6u);
-    second = (uint32)((sint32)numerator / (sint32)divisor);
-    divisor = r_u32(0x8006516Cu);
-    numerator = first << 12;
-    if (divisor == 0u)
-        xport_mips_break(7u);
-    if (divisor == 0xFFFFFFFFu && numerator == 0x80000000u)
-        xport_mips_break(6u);
-    projected_first = (uint32)((sint32)numerator / (sint32)divisor);
-    numerator = second << 12;
-    if (divisor == 0u)
-        xport_mips_break(7u);
-    if (divisor == 0xFFFFFFFFu && numerator == 0x80000000u)
-        xport_mips_break(6u);
-    projected_second = (uint32)((sint32)numerator / (sint32)divisor);
-    square = height * height;
-    w_u16(0x80065552u, 0u);
-    w_u16(0x80065550u, (uint16)projected_first);
-    w_u16(0x80065554u, (uint16)projected_second);
-    if ((sint32)square < 0)
-        square += 3u;
-    denominator = sub_8003B674((uint32)((sint32)square >> 2) + lens_square);
-    divisor = denominator;
-    if (divisor == 0u)
-        xport_mips_break(7u);
-    if (divisor == 0xFFFFFFFFu && lens == 0x80000000u)
-        xport_mips_break(6u);
-    first = (uint32)((sint32)lens / (sint32)divisor);
-    numerator = 0u - ((uint32)((sint32)(height + (height_adjusted >> 31)) >> 1) << 12);
-    if (divisor == 0u)
-        xport_mips_break(7u);
-    if (divisor == 0xFFFFFFFFu && numerator == 0x80000000u)
-        xport_mips_break(6u);
-    second = (uint32)((sint32)numerator / (sint32)divisor);
-    divisor = r_u32(0x8006516Cu);
-    numerator = first << 12;
-    if (divisor == 0u)
-        xport_mips_break(7u);
-    if (divisor == 0xFFFFFFFFu && numerator == 0x80000000u)
-        xport_mips_break(6u);
-    projected_first = (uint32)((sint32)numerator / (sint32)divisor);
-    numerator = second << 12;
-    if (divisor == 0u)
-        xport_mips_break(7u);
-    if (divisor == 0xFFFFFFFFu && numerator == 0x80000000u)
-        xport_mips_break(6u);
-    projected_second = (uint32)((sint32)numerator / (sint32)divisor);
-    w_u16(0x80065560u, 0u);
-    w_u16(0x80065562u, (uint16)projected_first);
-    w_u16(0x80065564u, (uint16)projected_second);
-    return projected_second;
-}
 
 uint32 sub_8003B674(uint32 remainder)
 {
@@ -933,15 +775,4 @@ uint32 sub_8003B674(uint32 remainder)
     if (remainder >= trial)
         root = trial + 1u;
     return root >> 1;
-}
-
-uint32 sub_800399D4(void)
-{
-    FUNCTION_MARKER(0x800399D4u, "SLUS_009.69");
-    uint32 next = r_u32(0x80065128u) ^ 1u;
-    uint32 offset = (((next << 3) - next) << 2) + next;
-    offset <<= 2;
-    w_u32(0x80065128u, next);
-    w_u32(0x80065118u, 0x80081A38u + offset);
-    return 0x80081A38u;
 }

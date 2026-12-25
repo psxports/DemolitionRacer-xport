@@ -2,6 +2,14 @@
 #define DR_SCENE_PACKETS_H
 #include "draft_signatures.h"
 
+void scene_validate_packed(MODEL_MESH model);
+void scene_draw_translated_mesh(MODEL_MESH model);
+void scene_draw_detail(MODEL_MESH model);
+void scene_draw_distant(MODEL_MESH model);
+void scene_draw_transformed(MODEL_MESH model);
+void scene_packet_far_core(MODEL_MESH model, sint32 dx, sint32 dy, sint32 dz);
+void arena_draw_visible_model(MODEL_MESH object, sint32 maximum);
+
 typedef struct SceneSubdivisionVertex
 {
     sint16 x, y, z, clip;
@@ -11,7 +19,8 @@ typedef struct SceneSubdivisionVertex
 
 typedef struct SceneSubdivisionHeader
 {
-    uint32 ordering, color;
+    uint8 *ordering;
+    uint32 color;
     uint16 tpage, clut;
 } SceneSubdivisionHeader;
 
