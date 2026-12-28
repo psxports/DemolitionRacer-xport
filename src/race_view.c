@@ -291,6 +291,7 @@ static uint32 camera_adjust_terrain(uint32 vehicle, uint32 angle, uint32 port)
 
 uint32 camera_apply_preset(const sint16 angles[3], uint32 reset, uint32 player)
 {
+    hd_reset_motion();
     XASSERT(player < 2);
     const CAMERA_PRESET *record;
     uint32 value, result;

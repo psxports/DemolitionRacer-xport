@@ -13,7 +13,7 @@ static const FONT_PALETTE race_font_palette = {
 };
 
 POLY_FT4 race_font_pool[1000];
-static POLY_GT4 menu_font_pool[1000];
+POLY_GT4 menu_font_pool[1000];
 
 uint32 race_font_packets_init(void)
 {

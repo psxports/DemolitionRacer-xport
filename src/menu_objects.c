@@ -693,6 +693,7 @@ void menu_open(uint32 mode)
     MENU_OBJECT_DESC *copy;
     XASSERT(game_selection.language < 5 && game_settings.language < 5);
     menu_flow.anim_phase = 0;
+    hd_menu_reset();
     menu_objects.count = 0;
     menu_option_count = 0;
     menu_objects.cursor_visible = 1;
@@ -1361,6 +1362,9 @@ static uint32 pres_spline_position(MENU_OBJECT *entry, const MENU_CURVE *curve, 
     uint32 spline = ((square * 3 - cubic * 2) << 12) + (cubic - square * 2 + phase) * first + (cubic - square) * second;
     uint32 start = pres_position_alignment(source, entry->size[axis]);
     uint32 end = pres_position_alignment(target, entry->size[axis]);
+    float t = phase / 4096.f;
+    float weight = t * t * (3.f - 2.f * t) + t * (1.f - t) * ((1.f - t) * (sint32)first - t * (sint32)second) / 4096.f;
+    hd_menu_position((uint32)(entry - menu_objects.node), axis, (sint32)start + (sint32)(end - start) * weight);
     return start + pres_truncate_fixed((end - start) * pres_truncate_fixed(spline));
 }
 
@@ -1534,6 +1538,7 @@ static void pres_render_model(MENU_OBJECT *entry)
     {
         menu_model_draw_envmap(model);
         model_draw(model);
+        hd_preview_wheels();
         vehicle_draw_wheels(0);
     }
     else
@@ -1588,7 +1593,9 @@ void menu_objects_draw(void)
                 else
                     style = label->style;
                 menu_font_set_color(style);
+                uint32 first = menu_font.index;
                 menu_text_draw(label->font, (sint32)entry->pos[0], (sint32)y, label->text[game_selection.language]);
+                hd_menu_packets(index, menu_font_pool + first, (menu_font.index - first) * sizeof(POLY_GT4));
                 break;
             }
             case 1u:
@@ -1596,6 +1603,7 @@ void menu_objects_draw(void)
                 POLY_FT4 *packet;
                 y = entry->pos[1];
                 packet = entry->packet.sprite + frame_state.buffer_index;
+                hd_menu_packets(index, packet, sizeof(*packet));
                 setXY4(packet, entry->pos[0], y, entry->pos[0] - 1u + entry->size[0], y, entry->pos[0], y - 1u + entry->size[1], entry->pos[0] - 1u + entry->size[0], y - 1u + entry->size[1]);
                 setRGB0(packet, entry->color[0], entry->color[1], entry->color[2]);
                 AddPrim(frame_state.current->ot + ((entry->desc->flags & 0x2000) ? 256 : 0), packet);
@@ -1610,6 +1618,7 @@ void menu_objects_draw(void)
                 y = entry->pos[1];
                 height = entry->size[1];
                 packet = entry->packet.gradient + frame_state.buffer_index;
+                hd_menu_packets(index, packet, sizeof(*packet));
                 for (row = 0; row < 4; ++row)
                 {
                     packet->p[row].rgbc.r = object->content.gradient.rgb[row][0];

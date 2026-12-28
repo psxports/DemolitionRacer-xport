@@ -144,14 +144,14 @@ static void race_count_retired(void)
 static uint32 race_run_single(void)
 {
     FUNCTION_MARKER(0x80013A9C, "SLUS_009.69");
-    uint32 argument, value, music_level, last_vblank, pad_type;
+    FRAME_CLOCK clock;
+    uint32 argument, value, music_level, pad_type;
     uint32 demo_ticks = 0;
     /* Native C uses the host stack instead of the original 46FF4 stack swap */
     race_flow.pause_exit = 0;
     race_flow.stop_single = 0;
     race_clock.tick = 0;
     race_update_standings();
-    last_vblank = VSync(-1);
     level_dispatch(LEVEL_INIT);
     race_prepare_vehicles();
     audio_reverb_init(0);
@@ -163,8 +163,11 @@ static uint32 race_run_single(void)
     XASSERT(music_level <= sizeof(race_level_music));
     music_play_track(music_level ? race_level_music[music_level - 1] : (uint8)(race_config.split_active >> 24));
     pad_type = pad_calibrated_type[0];
+    frame_clock_init(&clock, FRAME_SINGLE);
     while (!race_flow.exit_single)
     {
+        if (!frame_step(&clock, 0))
+            continue;
         if (race_flow.pause_exit || race_flow.stop_single)
             race_flow.fade_requested = 1;
         vehicle_reset_visibility();
@@ -273,11 +276,6 @@ static uint32 race_run_single(void)
         DrawSync(0);
         flare_sample();
         DrawSync(0);
-        do
-        {
-            value = VSync(-1);
-        } while ((sint32)(value - last_vblank) < 2);
-        last_vblank = VSync(-1);
         music_poll();
         frame_submit_environment();
         frame_submit_ordering_table();
@@ -298,14 +296,17 @@ static uint32 race_run_single(void)
         }
         else if (!race_flow.finish_state)
         {
-            pause_run();
+            if (pause_run())
+                frame_clock_reset(&clock);
             if (race_clock.tick >= 0x4651)
                 race_flow.stop_single = 1;
         }
         finish_skull_draw();
         if (race_flow.voice_lock_mode == 2)
             audio_lock_race_voices();
+        frame_step_end();
     }
+    frame_clock_close();
     audio_reset_race_voices();
     audio_pause_voices();
     pads_set_rumble(0, 0, 0);
@@ -406,6 +407,7 @@ static void race_render_screen(uint32 player, uint32 buffer)
 static uint32 race_run_split(void)
 {
     FUNCTION_MARKER(0x8001BCAC, "SLUS_009.69");
+    FRAME_CLOCK clock;
     uint32 viewport, buffer, first_type, second_type, music_level;
     /* Native C uses the host stack instead of the original 46FF4 stack swap */
     viewport = race_config.split_vertical;
@@ -414,7 +416,6 @@ static uint32 race_run_split(void)
     race_clock.tick = 0;
     race_set_split_view(viewport);
     buffer = frame_state.buffer_index;
-    VSync(-1);
     race_flow.pause_exit = 0;
     level_dispatch(LEVEL_INIT);
     race_prepare_vehicles();
@@ -430,8 +431,11 @@ static uint32 race_run_split(void)
     music_play_track(music_level ? race_level_music[music_level - 1] : (uint8)(race_config.split_active >> 24));
     first_type = pad_calibrated_type[0];
     second_type = pad_calibrated_type[1];
+    frame_clock_init(&clock, FRAME_SPLIT);
     while (!race_flow.exit_split)
     {
+        if (!frame_step(&clock, 0))
+            continue;
         if (race_flow.pause_exit || race_flow.stop_split)
             race_flow.fade_requested = 1;
         race_intro_tick();
@@ -476,7 +480,8 @@ static uint32 race_run_split(void)
         }
         else
         {
-            pause_run();
+            if (pause_run())
+                frame_clock_reset(&clock);
             if (race_clock.tick >= 0x4651)
                 race_flow.stop_split = 1;
         }
@@ -499,10 +504,10 @@ static uint32 race_run_split(void)
         vehicle_reset_visibility();
         race_render_screen(0, buffer);
         race_render_screen(1, buffer);
-        /* Service host events after both viewports are complete */
-        psx_native_poll_events();
         finish_skull_draw();
+        frame_step_end();
     }
+    frame_clock_close();
     audio_reset_race_voices();
     audio_pause_voices();
     pads_set_rumble(0, 0, 0);
@@ -735,8 +740,16 @@ static void level_draw_model(const LEVEL_MODEL *record, uint32 all_axes)
     MATRIX matrix;
     MODEL_HEADER model_header;
     memcpy(&model_header, record->mesh.data, sizeof(model_header));
-    if (!model_visible(&record->pos, &model_header.center, model_header.radius))
-        return;
+    sint32 visible = model_visible(&record->pos, &model_header.center, model_header.radius);
+    PsxGteContext saved;
+    GEOMETRY_STATE state;
+    if (!visible)
+    {
+        if (xport_is_headless())
+            return;
+        state = geometry;
+        psx_gte_save_context(&saved);
+    }
     memset(&matrix, 0, sizeof(matrix));
     matrix.m[0][0] = matrix.m[1][1] = matrix.m[2][2] = 4096;
     if (all_axes)
@@ -746,7 +759,14 @@ static void level_draw_model(const LEVEL_MODEL *record, uint32 all_axes)
         RotMatrixZ(record->angle.vz, &matrix);
     light_apply_object(&matrix);
     geometry_set_object_view(&matrix, &record->pos);
-    model_draw_mesh(record->mesh);
+    if (visible)
+        model_draw_mesh(record->mesh);
+    else
+    {
+        hd_mesh(record->mesh);
+        geometry = state;
+        psx_gte_restore_context(&saved);
+    }
 }
 
 /* Original BD88C */

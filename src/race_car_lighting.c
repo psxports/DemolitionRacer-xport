@@ -281,7 +281,22 @@ static void light_project_quads(POLY_FT4 *packet, const sint16 points[6][3])
     }
 }
 
-void vehicle_draw_body_shadow(uint32 player)
+static void capture_shadow(uint32 player, const POLY_FT4 *packet, const sint16 points[6][3])
+{
+    hd_pose(&vehicle_shadow_packets[0][player], 0, 0, 0);
+    for (uint32 part = 0; part < 2; ++part)
+    {
+        SVECTOR corners[4];
+        for (uint32 i = 0; i < 4; ++i)
+        {
+            const sint16 *p = points[part * 2 + i];
+            corners[i] = (SVECTOR){p[0], p[1], p[2], 0};
+        }
+        hd_car_quad(corners, packet + part, 0x808080, 1);
+    }
+}
+
+static void draw_body_shadow(uint32 player, sint32 capture)
 {
     FUNCTION_MARKER(0x8009F030, "GAME.BIN");
     POLY_FT4 *packet = vehicle_shadow_packets[frame_state.buffer_index][player];
@@ -308,10 +323,13 @@ void vehicle_draw_body_shadow(uint32 player)
         relative[j] = center[j] - geometry.view_rot.t[j];
     }
     light_camera_translation(relative);
-    light_project_quads(packet, points);
+    if (capture)
+        capture_shadow(player, packet, points);
+    else
+        light_project_quads(packet, points);
 }
 
-void vehicle_draw_ground_shadow(uint32 player)
+static void draw_ground_shadow(uint32 player, sint32 capture)
 {
     FUNCTION_MARKER(0x8009F500, "GAME.BIN");
     uint32 c = rcos((sint32)vehicle_orientation[player].euler.y);
@@ -366,5 +384,26 @@ void vehicle_draw_ground_shadow(uint32 player)
     relative[1] = (uint32)(vehicle_ground[player].surface_height >> 8) - (uint32)geometry.view_rot.t[1];
     relative[2] = (uint32)(vehicle_position[player].z >> 8) - (uint32)geometry.view_rot.t[2];
     light_camera_translation(relative);
-    light_project_quads(packet, points);
+    if (capture)
+        capture_shadow(player, packet, points);
+    else
+        light_project_quads(packet, points);
+}
+
+void vehicle_draw_body_shadow(uint32 player)
+{
+    draw_body_shadow(player, 0);
+}
+
+void vehicle_draw_ground_shadow(uint32 player)
+{
+    draw_ground_shadow(player, 0);
+}
+
+void hd_shadow(uint32 player)
+{
+    if (vehicle_motion[player].recovery_mode)
+        draw_ground_shadow(player, 1);
+    else
+        draw_body_shadow(player, 1);
 }

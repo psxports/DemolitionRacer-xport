@@ -42,7 +42,7 @@ typedef struct CIRCUIT_DIRECTORY
 
 typedef char CIRCUIT_DIRECTORY_SIZE_CHECK[sizeof(CIRCUIT_DIRECTORY) == 724 ? 1 : -1];
 
-static MODEL_MESH circuit_model(const STREAM_BUFFER *section, uint32 index)
+MODEL_MESH circuit_model(const STREAM_BUFFER *section, uint32 index)
 {
     const CIRCUIT_DIRECTORY *directory = (const CIRCUIT_DIRECTORY *)section->data;
     const uint32 *offsets = (const uint32 *)(section->data + sizeof(*directory));
@@ -151,6 +151,132 @@ void circuit_update_sections(uint32 port, sint32 track, sint32 progress)
     }
 }
 
+static SCENE_OBJECT distant_props[SCENE_ID_COUNT];
+
+static void place_object(SCENE_OBJECT *entry, const CIRCUIT_SPAWN *record, sint32 live)
+{
+    entry->behavior = record->behavior;
+    entry->kind = record->kind;
+    entry->identity = (uint8)record->identity;
+    entry->distance = 0;
+    entry->position.x = record->position[0];
+    entry->position.y = record->position[1];
+    entry->position.z = record->position[2];
+    entry->moving = 0;
+    entry->active_flags = 1;
+    entry->angles.y = record->angle << 12;
+    entry->mass = (sint16)(record->mass << 2);
+    entry->track.section = record->section;
+    entry->track.next_section = (sint16)track_map_section(entry->track.section);
+    entry->track.progress = entry->track.next_section;
+    entry->release_ticks = 0;
+    entry->update_range = record->range;
+    scene_measure_object(entry);
+    if (live)
+        ((MODEL_HEADER *)entry->model.data)->radius = (sint16)entry->radius;
+    {
+        sint32 track = entry->track.progress, length = track_world.lap_period;
+        sint32 remainder = scene_remainder(track, length);
+        if (track < 0)
+            remainder = (uint32)remainder + (uint32)length;
+        entry->track.next_section = (sint16)remainder;
+    }
+    scene_integrate_object(entry);
+    for (uint32 i = 0; i < 4; ++i)
+    {
+        track_find(&entry->track, entry->position.component);
+    }
+    align_ground(entry);
+}
+
+// retain only visual instances until the game spawns their interactive counterparts
+static void cache_props(const CIRCUIT_DIRECTORY *directory)
+{
+    for (uint32 i = 0; i < 30; ++i)
+    {
+        const CIRCUIT_SPAWN *record = directory->spawn + i;
+        uint32 id = record->identity;
+        if (!id || id >= SCENE_ID_COUNT || !(record->mask & scene.spawn_mask) || distant_props[id].active_flags)
+            continue;
+        const SCENE_MODEL *model = level_models.objects + (record->kind & 15);
+        if (!model->data || ((const MODEL_HEADER *)model->data)->renderer != 1)
+            continue;
+        SCENE_OBJECT *entry = distant_props + id;
+        entry->model = (STREAM_BUFFER){(uint8 *)model->data, model->bytes};
+        place_object(entry, record, 0);
+    }
+}
+
+void hd_distant_props(void)
+{
+    if (xport_is_headless() || race_config.track_kind)
+        return;
+    uint8 live[SCENE_ID_COUNT] = {0};
+    for (uint32 i = 0; i < SCENE_OBJECT_CAPACITY; ++i)
+    {
+        const SCENE_OBJECT *entry = scene_objects + i;
+        if (entry->active_flags && !entry->release_ticks && entry->identity < SCENE_ID_COUNT)
+            live[entry->identity] = 1;
+    }
+    MATRIX view = geometry.object_view;
+    PsxGteContext saved;
+    psx_gte_save_context(&saved);
+    for (uint32 id = 1; id < SCENE_ID_COUNT; ++id)
+    {
+        const SCENE_OBJECT *entry = distant_props + id;
+        if (!entry->active_flags || live[id] || scene.hit[id])
+            continue;
+        MODEL_POINT pos = {entry->position.x, entry->position.y, entry->position.z};
+        geometry_set_object_view(&entry->transform, &pos);
+        hd_prop(entry, (MODEL_MESH){entry->model.data, entry->model.bytes});
+    }
+    geometry.object_view = view;
+    psx_gte_restore_context(&saved);
+}
+
+// decode static scenery independently of the gameplay streaming and spawn window
+static void capture_circuit(void)
+{
+    if (hd_circuit_ready())
+        return;
+    TRACK_SAMPLES samples = track_samples;
+    PsxGteContext saved;
+    psx_gte_save_context(&saved);
+    memset(distant_props, 0, sizeof(distant_props));
+    STREAM_BUFFER buffer = {0};
+    uint32 capacity = 0;
+    for (uint32 i = 0; i < circuit_stream.count; ++i)
+    {
+        const RNC_RECORD *record = circuit_stream.sections + i;
+        uint32 size = rnc_capacity(record);
+        if (size > capacity)
+        {
+            buffer.data = realloc(buffer.data, size);
+            XASSERT(buffer.data);
+            capacity = size;
+        }
+        rnc_decode(record, buffer.data, size);
+        buffer.bytes = record->decoded_bytes;
+        XASSERT(buffer.bytes >= sizeof(CIRCUIT_DIRECTORY));
+        const CIRCUIT_DIRECTORY *directory = (const CIRCUIT_DIRECTORY *)buffer.data;
+        XASSERT(directory->count <= (buffer.bytes - sizeof(*directory)) / 4u);
+        for (uint32 j = 0; j < directory->count; ++j)
+        {
+            MODEL_MESH model = circuit_model(&buffer, j);
+            scene_validate_packed(model);
+            MODEL_HEADER *header = (MODEL_HEADER *)model.data;
+            header->pos.x /= 256;
+            header->pos.y /= 256;
+            header->pos.z /= 256;
+        }
+        cache_props(directory);
+        hd_world_section(i, (sint32)i, &buffer, directory->count);
+    }
+    free(buffer.data);
+    track_samples = samples;
+    psx_gte_restore_context(&saved);
+}
+
 void circuit_draw_sections(uint32 port)
 {
     FUNCTION_MARKER(0x800B9374, "GAME.BIN");
@@ -168,6 +294,8 @@ void circuit_draw_sections(uint32 port)
     }
     camera_scale_matrices();
     SetRotMatrix(&geometry.view_rot);
+    hd_world_begin();
+    capture_circuit();
     for (i = 0; i < circuit_stream.slot_count && (sint32)circuit_stream.slot_count > 0; ++i)
     {
         const CIRCUIT_SLOT *slot = &circuit_stream.slots[port][i];
@@ -180,6 +308,7 @@ void circuit_draw_sections(uint32 port)
             circuit_draw_visible_model(circuit_model(&slot->buffer, j), 16384);
         }
     }
+    hd_world_end();
     for (axis = 0; axis < 3; ++axis)
     {
         geometry.view_rot.t[axis] = ((uint32)translation[axis]);
@@ -335,38 +464,8 @@ static void scene_spawn_objects(const CIRCUIT_SLOT *slot)
         }
         /* allocating the model can relocate this section */
         record = &((const CIRCUIT_DIRECTORY *)slot->buffer.data)->spawn[index];
-        entry->behavior = record->behavior;
-        entry->kind = record->kind;
         memcpy(entry->model.data, model->data, model->bytes);
-        entry->identity = (uint8)identity;
-        entry->distance = 0;
-        entry->position.x = record->position[0];
-        entry->position.y = record->position[1];
-        entry->position.z = record->position[2];
-        entry->moving = 0;
-        entry->active_flags = 1;
-        entry->angles.y = record->angle << 12;
-        entry->mass = (sint16)(record->mass << 2);
-        entry->track.section = record->section;
-        entry->track.next_section = (sint16)track_map_section(entry->track.section);
-        entry->track.progress = entry->track.next_section;
-        entry->release_ticks = 0;
-        entry->update_range = record->range;
-        scene_measure_object(entry);
-        ((MODEL_HEADER *)entry->model.data)->radius = (sint16)entry->radius;
-        {
-            sint32 track = entry->track.progress, length = track_world.lap_period;
-            sint32 remainder = scene_remainder(track, length);
-            if (track < 0)
-                remainder = (uint32)remainder + (uint32)length;
-            entry->track.next_section = (sint16)remainder;
-        }
-        scene_integrate_object(entry);
-        for (i = 0; i < 4; ++i)
-        {
-            track_find(&entry->track, entry->position.component);
-        }
-        align_ground(entry);
+        place_object(entry, record, 1);
         ++scene.active_count;
     }
 }

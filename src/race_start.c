@@ -867,6 +867,7 @@ uint32 track_heading(uint32 track)
 /* Full original GAME 9A114 object-reset writes and renderer call */
 void vehicle_reset_motion(uint32 vehicle)
 {
+    hd_reset_motion();
     FUNCTION_MARKER(0x8009A114, "GAME.BIN");
     uint32 i, angle, x, y, z;
     vehicle_position[vehicle].y = 0xC0000000;

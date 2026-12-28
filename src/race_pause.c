@@ -16,10 +16,10 @@ static void pause_packet(POLY_FT4 *packet, const TEXTURE_RECORD *texture, uint32
     packet->p[0].attr = texture->clut;
 }
 
-void pause_run(void)
+sint32 pause_run(void)
 {
     FUNCTION_MARKER(0x800BA7B4, "GAME.BIN");
-    PSX_RECT rectangle = {0, 0, 320, 256};
+    FRAME_CLOCK clock;
     uint32 buffer, index, slot;
     const TEXTURE_RECORD *texture;
     pause_screen.detached[0] = (uint8)(pad_inputs[0].type == 255);
@@ -34,14 +34,12 @@ void pause_run(void)
     else if (pause_screen.detached[1])
         pause_screen.controller = 1;
     else
-        return;
-    buffer = frame_state.buffer_index;
+        return 0;
+    frame_step_end();
     frame_state.viewport_width = 320;
-    rectangle.y = (sint16)((buffer ^ 1) << 8);
     pause_screen.confirm = 0;
     pause_screen.sel = 0;
     pause_screen.active = 1;
-    MoveImage(&rectangle, 0, (sint32)(buffer << 8));
     pads_set_rumble(0, 0, 0);
     pads_set_rumble(1, 0, 0);
     audio_pause_voices();
@@ -74,9 +72,12 @@ void pause_run(void)
             pause_packet(pause_screen.packet + PAUSE_MUSIC_FILL + slot, pause_screen.bar_fill, 0, 0);
         }
     }
+    frame_clock_init(&clock, FRAME_PAUSE);
     while (pause_screen.active == 1)
     {
         const uint16 *selected;
+        if (!frame_step(&clock, 0))
+            continue;
         pads_sample();
         race_font_packets_begin();
         frame_select_next_buffer();
@@ -137,14 +138,14 @@ void pause_run(void)
                 }
             }
         }
-        VSync(2);
-        frame_submit_environment();
+        hd_pause_environment();
         frame_submit_ordering_table();
+        frame_step_end();
         selected = &pad_inputs[(sint16)pause_screen.controller].pressed;
         if (*selected & 8u)
             pause_screen.active = 0;
     }
-    VSync(0);
+    frame_pause_end();
     DrawSync(0);
     audio_resume_voices();
     music_resume();
@@ -154,6 +155,8 @@ void pause_run(void)
     pad_inputs[1].buttons = 0;
     if (race_config.last_local_player)
         race_set_split_view(race_config.split_vertical);
+    gpu_frame_begin();
+    return 1;
 }
 
 SpuVolume pause_voice_levels[24];

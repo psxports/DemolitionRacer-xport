@@ -30,6 +30,7 @@ static uint32 vehicle_draw_local(uint32 player)
         {
             vehicle_appearance[player].visible = 1;
             geometry_set_object_view(&vehicle_orientation[player].transform, &header->pos);
+            hd_vehicle(player, model);
             model_draw_mesh(model);
             vehicle_update_lights(player);
             vehicle_draw_wheels(player);
@@ -44,7 +45,11 @@ static uint32 vehicle_draw_local(uint32 player)
             if (vehicle_damage[player].flags & 1)
                 vehicle_emit_destruction(player);
         }
+        else
+            hd_vehicle_outside(player, model);
     }
+    else
+        hd_onboard(player, model);
     if (!race_config.split_active)
     {
         vehicle_update_tire_effects(player);
@@ -68,7 +73,10 @@ static uint32 vehicle_draw_ai(uint32 player)
     VECTOR components;
     sint32 values[3];
     if (vehicle_motion[player].distant)
+    {
+        hd_vehicle_outside(player, vehicle_models[player].base);
         return vehicle_motion[player].distant;
+    }
     for (index = 0; index < 3; ++index)
     {
         uint32 delta = car_trunc(vehicle_position[player].component[index], 8) - geometry.view_rot.t[index];
@@ -88,10 +96,14 @@ static uint32 vehicle_draw_ai(uint32 player)
         header->pos.y = vehicle_position[player].y;
         header->pos.z = vehicle_position[player].z;
         if (!model_visible(&header->pos, &header->center, header->radius))
+        {
+            hd_vehicle_outside(player, model);
             return 0;
+        }
         vehicle_appearance[player].visible = 1;
         vehicle_apply_lighting(player);
         geometry_set_object_view(&vehicle_orientation[player].transform, &header->pos);
+        hd_vehicle(player, model);
         model_draw_mesh(model);
         vehicle_draw_wheels(player);
         vehicle_draw_panels(player);
@@ -108,10 +120,14 @@ static uint32 vehicle_draw_ai(uint32 player)
         header->pos.y = vehicle_position[player].y;
         header->pos.z = vehicle_position[player].z;
         if (!model_visible(&header->pos, &header->center, header->radius))
+        {
+            hd_vehicle_outside(player, model);
             return 0;
+        }
         vehicle_appearance[player].visible = 1;
         vehicle_apply_lighting(player);
         geometry_set_object_view(&vehicle_orientation[player].transform, &header->pos);
+        hd_vehicle(player, model);
         model_draw_mesh(model);
         if (race_flow.replay_active == 1 || race_flow.attract_active)
         {

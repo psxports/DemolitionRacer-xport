@@ -170,6 +170,8 @@ void effect_draw_quad(const RACE_EFFECT *node)
     setRGB0(packet, node->color[0], node->color[1], node->color[2]);
     packet->p[3].xy.x = (sint16)screen4;
     packet->p[3].xy.y = (sint16)((uint32)screen4 >> 16);
+    hd_pose(node, center[0], center[1], center[2]);
+    hd_face(packet, inputs, inputs + 3);
     AddPrim(frame_state.current->ot + depth, packet);
 }
 

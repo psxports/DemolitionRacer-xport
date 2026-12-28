@@ -34,6 +34,7 @@ RACE_EFFECT *effect_acquire(uint8 kind, uint16 lifetime)
     RACE_EFFECT *node = race_effects.available;
     if (!node)
         return NULL;
+    hd_forget(node, sizeof(*node));
     race_effects.available = node->next;
     node->previous = NULL;
     node->next = race_effects.active;

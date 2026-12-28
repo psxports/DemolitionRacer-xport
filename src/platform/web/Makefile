@@ -12,6 +12,7 @@ APP_SOURCES := \
 	../../race_state.c \
 	../../cheats.c \
 	../../replay.c \
+	../../hd.c \
 	../../frame.c \
 	../../font_packets.c \
 	../../font_metrics.c \

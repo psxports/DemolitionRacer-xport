@@ -76,6 +76,7 @@ void scene_draw_translated_mesh(MODEL_MESH model)
     dx = car_sub(header->pos.x >> 8, geometry.view_rot.t[0]);
     dy = car_sub(header->pos.y >> 8, geometry.view_rot.t[1]);
     dz = car_sub(header->pos.z >> 8, geometry.view_rot.t[2]);
+    hd_pose(model.data, dx, dy, dz);
     group = model.data + header->groups_offset;
     vertices = model.data + header->vertices_offset;
     primitive = model.data + header->packet_offset[frame_state.buffer_index];
@@ -140,6 +141,7 @@ void scene_draw_translated_mesh(MODEL_MESH model)
                         face.position[2]->xy = screen[2];
                         head = *slot;
                         *slot = gpu_packet_link((uintptr)primitive);
+                        hd_face(primitive, input, NULL);
                         *face.tag = (type == 0 ? 0x07000000 : 0x09000000) | head & 0xFFFFFF;
                     }
                 }
@@ -162,6 +164,7 @@ void scene_draw_translated_mesh(MODEL_MESH model)
                         uint32 *slot = (uint32 *)((uintptr)ordering + (intptr)(sint32)((depth >> (shift & 31)) * 4u));
                         uint32 head = *slot;
                         *slot = gpu_packet_link((uintptr)primitive);
+                        hd_face(primitive, input, &fourth);
                         *face.tag = (type == 1 ? 0x09000000 : 0x0C000000) | head & 0xFFFFFF;
                     }
                 }

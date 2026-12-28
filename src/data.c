@@ -360,6 +360,7 @@ void resource_stream_release(STREAM_BUFFER *owner)
             break;
     }
     XASSERT(index != heap->count);
+    hd_forget(owner->data, owner->bytes);
     owner->data = NULL;
     owner->bytes = 0;
     heap->free_bytes += heap->blocks[index].bytes;
@@ -373,6 +374,7 @@ void resource_stream_release(STREAM_BUFFER *owner)
 
 void resource_stream_shutdown(void)
 {
+    hd_world_free();
     RESOURCE_STREAM_HEAP *heap = &resource_stream_heap;
     uint32 i;
     for (i = 0; i < heap->count; ++i)
@@ -453,9 +455,10 @@ static uint32 rnc_distance(RNC_INPUT *input, uint32 length)
     return (high << 8 | rnc_byte(input)) + 1;
 }
 
-static void rnc_decode(const RNC_RECORD *record, uint8 *destination)
+void rnc_decode(const RNC_RECORD *record, uint8 *destination, uint32 capacity)
 {
     FUNCTION_MARKER(0x8004395C, "SLUS_009.69");
+    XASSERT(capacity >= record->decoded_bytes);
     RNC_INPUT input = {record->packed, record->packed_bytes, 0, 0};
     uint32 written = 0;
     /* skip the first two control bits */
@@ -523,6 +526,6 @@ void rnc_unpack(const RNC_RECORD *record, uint8 *destination, uint32 capacity)
     FUNCTION_MARKER(0x80015074, "SLUS_009.69");
     XASSERT(capacity >= record->decoded_bytes);
     xport_bios_enter_critical();
-    rnc_decode(record, destination);
+    rnc_decode(record, destination, capacity);
     xport_bios_exit_critical();
 }

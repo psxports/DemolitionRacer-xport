@@ -126,6 +126,7 @@ void sky_draw(uint32 argument)
         for (index = 0; index < 6; ++index)
         {
             const SKY_MODEL *model = &level_models.sky[group][index];
+            hd_sky(model, visibility[group][bank], height[race_config.level]);
             if (sky_visible(model))
             {
                 sky_translation(model, height[race_config.level]);
@@ -180,8 +181,11 @@ void surface_draw_trails(void)
         packet->p[3].xy.xy = screen4;
         average += 64u;
         if (average > 64 && average < (sint32)frame_state.ot_entries)
+        {
             AddPrim(frame_state.current->ot + average, packet);
+        }
     }
+    hd_trails();
 }
 
 sint32 surface_find_segment(void)

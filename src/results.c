@@ -111,13 +111,16 @@ uint32 results_run(void)
     music_play_track((uint32)(random % divisor));
     if (race_flow.replay_active == 1)
         race_results.screen = 3;
+    FRAME_CLOCK clock;
+    frame_clock_init(&clock, FRAME_RESULTS);
     while (race_results.screen != 666)
     {
+        if (!frame_step(&clock, race_results.screen))
+            continue;
         pads_sample();
         race_font_packets_begin();
         frame_select_next_buffer();
         frame_begin_draw();
-        VSync(0);
         frame_submit_environment();
         if (menu_session.show_results_background)
             MoveImage(&background_rect, 0, (sint32)(frame_state.buffer_index << 8));
@@ -200,11 +203,13 @@ uint32 results_run(void)
         music_poll();
         DrawSync(0);
         frame_submit_ordering_table();
+        frame_step_end();
         value = race_results.screen;
         ++race_results.frame;
         if (value == 666)
             break;
     }
+    frame_clock_close();
     music_fade_out();
 #if !defined(AP_WEB)
     if (special)

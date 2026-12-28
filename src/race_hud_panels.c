@@ -198,6 +198,8 @@ static void hud_draw_popup(uint32 vehicle, uint32 port)
         if (y < layout->end.y)
             state->y = layout->end.y;
     }
+    float path_y = layout->start.y + (float)(sint32)layout->slope * ((float)state->x - layout->start.x) / 4096.f;
+    hd_popup(state->serial, (float)state->x, path_y < layout->end.y ? layout->end.y : path_y, (float)state->y);
     if (value < 0)
     {
         POLY_FT4 *packet = hud_popups.packet.icon + frame_state.buffer_index;

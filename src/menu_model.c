@@ -147,6 +147,7 @@ static void menu_model_draw_envmap_scaled(MODEL_MESH model, uint32 scale)
     depth_limit = (sint32)depth_limit >> (projection_state.coordinate_shift + 2 & 31);
     table = (uint8 *)((uintptr)((uint8 *)frame_state.current->ot) + (intptr)(sint32)((uint32)(header->ot_bias >> (depth_shift & 31)) << 2));
     normal_scale = model_divide(normal_scale << 12, normalization);
+    hd_pose(model.data, 0, 0, 0);
     while (group[3])
     {
         kind = group[2];
@@ -210,6 +211,7 @@ static void menu_model_draw_envmap_scaled(MODEL_MESH model, uint32 scale)
                     continue;
                 points[3].xy.xy = projected_fourth;
             }
+            hd_face(packet, positions, kind == 3 ? &fourth_position : NULL);
             AddPrim(((uint8 *)((uintptr)table + (intptr)(sint32)((uint32)((sint32)depth >> (depth_shift & 31)) << 2))), packet);
             normal_data = group + (kind == 2 ? 20 : 24);
             memcpy(normals, normal_data, sizeof(normals));
@@ -247,6 +249,7 @@ void model_draw_mesh(MODEL_MESH model)
     XASSERT(mesh.vertices_offset >= sizeof(mesh) && group >= mesh.vertices_offset && mesh.vertex_count <= (group - mesh.vertices_offset) / sizeof(SVECTOR) && group <= mesh.packet_offset[0] && mesh.packet_offset[0] <= mesh.packet_offset[1] && mesh.packet_offset[1] <= model.bytes && !((mesh.packet_offset[0] | mesh.packet_offset[1]) & 3));
     bank_bytes = mesh.packet_offset[1] - mesh.packet_offset[0];
     XASSERT(bank_bytes <= model.bytes - mesh.packet_offset[1]);
+    hd_mesh(model);
     remaining = bank_bytes;
     packet = mesh.packet_offset[frame_state.buffer_index];
     vertices = model.data + mesh.vertices_offset;

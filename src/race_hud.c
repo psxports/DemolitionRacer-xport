@@ -97,6 +97,7 @@ static void hud_draw_speed(uint32 vehicle)
     pair = &hud_layout->needle[frame_state.buffer_index];
     cx = pair->x;
     cy = pair->y;
+    hd_needle((vehicle_drive[vehicle].rpm + 200.f) * 2850.f / vehicle_drive[vehicle].spec->max_rpm, (float)cx, (float)cy);
     for (index = 0; index < 2; ++index)
     {
         uint32 length = index ? 14 : 29;

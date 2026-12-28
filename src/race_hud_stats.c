@@ -233,6 +233,7 @@ void hud_draw_health(uint32 vehicle, uint32 port)
     texture = hud_textures.car;
     offset = (sint32)((uint32)health * (uint32)(texture->h - 1)) / 100;
     previous = vehicle_damage[vehicle].displayed;
+    float previous_health = 1.f - (float)previous / maximum;
     bottom = hud_stats_packets.health + HUD_HEALTH_BOTTOM + frame;
     top = hud_stats_packets.health + HUD_HEALTH_TOP + frame;
     width = texture->w - 1;
@@ -272,6 +273,7 @@ void hud_draw_health(uint32 vehicle, uint32 port)
         vehicle_damage[vehicle].displayed = (sint16)previous;
     }
     remaining = hud_textures.car->h - offset - delta;
+    hd_health((float)texture->h, 1.f - (float)current / maximum, delta ? previous_health : 1.f - (float)current / maximum, (float)remaining, (float)(remaining + delta));
     stats_quad(bottom, &hud_textures.car, x, y, width, remaining, 0, 0);
     stats_quad(top, &hud_textures.car, x, y + remaining + delta, width, offset, 0, remaining + delta);
     if (delta > 0)

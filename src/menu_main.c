@@ -348,11 +348,10 @@ static void menu_run(void)
     FUNCTION_MARKER(0x80091CA8, "PRES.BIN");
     uint32 index = 0;
     uint32 columns, rows;
-    uint32 previous_tick;
+    FRAME_CLOCK clock;
     uint32 players = 1;
     uint32 selection_base = 0;
     menu_flow.race_requested = 0;
-    previous_tick = VSync(-1);
     menu_grid_init();
     columns = MENU_GRID_TYPES;
     rows = MENU_GRID_PER_TYPE;
@@ -385,10 +384,12 @@ static void menu_run(void)
             ++index;
         } while ((sint32)index < (sint32)(columns * rows));
     }
+    frame_clock_init(&clock, FRAME_MENU);
     while (menu_flow.race_requested == 0)
     {
         PSX_RECT rectangle;
-        uint32 now;
+        if (!frame_step(&clock, menu_flow.scr))
+            continue;
         pads_sample();
         frame_select_next_buffer();
         frame_begin_draw();
@@ -418,11 +419,6 @@ static void menu_run(void)
             menu_session.attract_ticks = 1800;
         music_poll();
         DrawSync(0);
-        do
-        {
-            now = VSync(-1);
-        } while ((sint32)(now - previous_tick) <= 0);
-        previous_tick = VSync(-1);
         ResetRCnt(0xF2000001);
         frame_submit_environment();
         {
@@ -437,7 +433,9 @@ static void menu_run(void)
         }
         menu_objects_draw();
         frame_submit_ordering_table();
+        frame_step_end();
     }
+    frame_clock_close();
     {
         uint32 first = game_selection.track;
         uint32 selected_player = game_selection.vehicle;

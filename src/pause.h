@@ -37,7 +37,7 @@ extern SpuVolume pause_voice_levels[24];
 uint32 audio_pause_voices(void);
 uint32 audio_resume_voices(void);
 
-void pause_run(void);
+sint32 pause_run(void);
 void pause_update(uint32 port);
 
 #endif

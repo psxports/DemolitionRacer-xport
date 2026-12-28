@@ -83,28 +83,37 @@ void scene_draw_objects(void)
     FUNCTION_MARKER(0x800AA544, "GAME.BIN");
     uint32 index;
     light_set_ambient(128, 128, 128);
+    hd_distant_props();
     for (index = 0; index < SCENE_OBJECT_CAPACITY; ++index)
     {
         SCENE_OBJECT *entry = &scene_objects[index];
-        MODEL_HEADER *header;
         if (!entry->active_flags || entry->release_ticks)
             continue;
+        sint32 distance = render_distance(entry, 1);
+        entry->update_range = 20;
+        MODEL_POINT position = {entry->position.x, entry->position.y, entry->position.z};
+        MODEL_MESH mesh = {entry->model.data, entry->model.bytes};
+        if (distance < 20)
         {
-            sint32 distance = render_distance(entry, 1);
-            entry->update_range = 20;
-            if (distance >= 20)
+            MODEL_HEADER *header = (MODEL_HEADER *)entry->model.data;
+            header->pos = position;
+            entry->active_flags |= 128;
+            if (model_visible(&header->pos, &header->center, header->radius))
+            {
+                geometry_set_object_view(&entry->transform, &header->pos);
+                model_draw_mesh(mesh);
                 continue;
+            }
         }
-        header = (MODEL_HEADER *)entry->model.data;
-        header->pos.x = entry->position.x;
-        header->pos.y = entry->position.y;
-        header->pos.z = entry->position.z;
-        entry->active_flags |= 128;
-        if (model_visible(&header->pos, &header->center, header->radius))
+        if (!xport_is_headless())
         {
-            MODEL_MESH mesh = {entry->model.data, entry->model.bytes};
-            geometry_set_object_view(&entry->transform, &header->pos);
-            model_draw_mesh(mesh);
+            PsxGteContext saved;
+            MATRIX view = geometry.object_view;
+            psx_gte_save_context(&saved);
+            geometry_set_object_view(&entry->transform, &position);
+            hd_mesh(mesh);
+            geometry.object_view = view;
+            psx_gte_restore_context(&saved);
         }
     }
 }
@@ -173,11 +182,25 @@ void debris_draw(uint32 port)
         header->pos.x = part->motion.position.x;
         header->pos.y = part->motion.position.y;
         header->pos.z = part->motion.position.z;
-        if (!model_visible(&header->pos, &header->center, header->radius))
-            continue;
+        sint32 visible = model_visible(&header->pos, &header->center, header->radius);
+        PsxGteContext saved;
+        MATRIX view = geometry.object_view;
+        if (!visible)
+        {
+            if (xport_is_headless())
+                continue;
+            psx_gte_save_context(&saved);
+        }
         race_quaternion_matrix(part->motion.orientation.component, &matrix);
         geometry_set_object_view(&matrix, &header->pos);
-        model_draw_mesh(model);
+        if (visible)
+            model_draw_mesh(model);
+        else
+        {
+            hd_mesh(model);
+            geometry.object_view = view;
+            psx_gte_restore_context(&saved);
+        }
     }
 }
 
@@ -270,6 +293,7 @@ void fragments_update_and_draw(void)
         {
             *link = node->next;
             node->next = fragments.available;
+            hd_forget(node, sizeof(*node));
             fragments.available = node;
             continue;
         }
@@ -328,6 +352,8 @@ void fragments_update_and_draw(void)
                     depth = AverageZ3(depths[0], depths[1], depths[2]);
                 if (depth > 0 && depth < (sint32)frame_state.ot_entries)
                 {
+                    hd_pose(node, 0, 0, 0);
+                    hd_face(packet, positions, kind & 1 ? positions + 3 : NULL);
                     AddPrim(frame_state.current->ot + depth, packet);
                 }
             }

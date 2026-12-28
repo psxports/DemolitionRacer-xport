@@ -58,6 +58,7 @@ void menu_wave_draw(sint32 x, sint32 y)
     uint32 row;
     POLY_GT4 *packet = menu_wave.packet[frame_state.buffer_index];
     menu_wave.phase += 1;
+    hd_flag((float)x, (float)y, menu_wave.phase);
     for (column = 0; column < 7; ++column)
     {
         for (row = 0; row < 6; ++row)

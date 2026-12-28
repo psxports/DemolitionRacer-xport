@@ -85,6 +85,7 @@ typedef struct RNC_RECORD
 
 RNC_RECORD rnc_record(const uint8 *data, uint32 bytes);
 uint32 rnc_capacity(const RNC_RECORD *record);
+void rnc_decode(const RNC_RECORD *record, uint8 *destination, uint32 capacity);
 void rnc_unpack(const RNC_RECORD *record, uint8 *destination, uint32 capacity);
 
 typedef struct MENU_ARCHIVE

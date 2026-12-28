@@ -67,6 +67,12 @@ static void flare_quad(POLY_FT4 *packet, uint32 x, uint32 y, uint32 width, uint3
     packet->p[3].xy.y = (sint16)bottom;
 }
 
+void flare_light_direction(void)
+{
+    XASSERT(race_config.level >= 1 && race_config.level <= 30);
+    hd_sun_direction(&flare_direction[race_config.level - 1]);
+}
+
 void flare_build(void)
 {
     FUNCTION_MARKER(0x800B3924, "GAME.BIN");
@@ -156,6 +162,7 @@ void flare_build(void)
         candidate = frame_state.viewport_height - 1;
     rectangle.y = (sint16)(candidate + frame_state.current->draw.ofs[1]);
     DR_MOVE *move = &flare.move[frame_state.buffer_index];
+    hd_sun_probe(flare_scale, x < frame_state.viewport_width && y < frame_state.viewport_height, (sint32)distance < 64);
     SetDrawMove(move, &rectangle, 624, 0);
     AddPrim(&frame_state.current->ot[2], move);
     frame = frame_state.buffer_index;

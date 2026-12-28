@@ -192,9 +192,37 @@ static void update_material_banks(uint8 *mesh, const SVECTOR *vertices, const MA
     }
 }
 
+void hd_vehicle_materials(uint32 player, MODEL_MESH body)
+{
+    const MODEL_HEADER *mesh = (const MODEL_HEADER *)body.data;
+    const VEHICLE_APPEARANCE *skin = vehicle_appearance + player;
+    const VEHICLE_DAMAGE *damage = vehicle_damage + player;
+    uint32 owner = vehicle_motion[player].owner;
+    uint16 palette = (uint16)((owner + vehicle_palette_origin.y) << 6 | vehicle_palette_origin.x >> 4 & 63);
+    MATERIAL_UPDATE update = {skin, NULL, damage, APPLY_BODY_DAMAGE, palette};
+    if ((sint16)skin->tpage > 0)
+        update.operations |= APPLY_BODY_SKIN;
+    SVECTOR *vertices = (SVECTOR *)(body.data + mesh->vertices_offset);
+    PsxGteContext saved;
+    psx_gte_save_context(&saved);
+    vehicle_deform_model(1, vertices, damage->region);
+    psx_gte_restore_context(&saved);
+    update_material_banks(body.data, vertices, &update);
+}
+
+void hd_panel_materials(uint32 player, MODEL_MESH model)
+{
+    const MODEL_HEADER *header = (const MODEL_HEADER *)model.data;
+    uint32 owner = vehicle_motion[player].owner;
+    uint16 palette = (uint16)((owner + vehicle_palette_origin.y) << 6 | vehicle_palette_origin.x >> 4 & 63);
+    MATERIAL_UPDATE update = {vehicle_appearance + player, NULL, vehicle_damage + player, 0, palette};
+    update_material_banks(model.data, (const SVECTOR *)(model.data + header->vertices_offset), &update);
+}
+
 sint32 vehicle_update_materials(uint32 player, uint32 flags)
 {
     FUNCTION_MARKER(0x8003132C, "SLUS_009.69");
+    hd_vehicle_changed(player);
     const VEHICLE_MODELS *models = &vehicle_models[player];
     const VEHICLE_APPEARANCE *skin = &vehicle_appearance[player];
     const VEHICLE_DAMAGE *damage = &vehicle_damage[player];

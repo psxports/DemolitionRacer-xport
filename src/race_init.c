@@ -511,6 +511,7 @@ void vehicle_load_models(void)
     {
         vehicle_prepare_model(asset.models[4], chassis, textures[1]);
     }
+    hd_vehicle_source(asset.models[1], extra_a ? asset.models[3] : (MODEL_MESH){0}, extra_b ? asset.models[4] : (MODEL_MESH){0});
     player_count = race_config.vehicle_count;
     human_count = 0;
     ai_count = 0;

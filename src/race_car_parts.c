@@ -121,6 +121,9 @@ static void part_surface(uint32 player, uint32 side, uint32 s, uint32 c)
         xy[i] = xport_gte_read_data(14);
         depth[i] = xport_gte_read_data(19);
     }
+    hd_pose(&vehicle_panel_packets[0][player].first[side], 0, 0, 0);
+    SVECTOR panel[3] = {base[0], extension[0], base[2]};
+    hd_face(&panels->first[side], panel, extension + 1);
     part_quad(&panels->first[side], xy, depth);
     part_load_vertex(0, base + 1);
     xport_gte_execute(0x180001);
@@ -132,13 +135,14 @@ static void part_surface(uint32 player, uint32 side, uint32 s, uint32 c)
     depth[2] = xport_gte_read_data(19);
     {
         uint32 reverse[4] = {xy[1], xy[0], xy[3], xy[2]};
+        SVECTOR other[3] = {extension[0], base[1], extension[1]};
+        hd_face(&panels->second[side], other, base + 3);
         part_quad(&panels->second[side], reverse, depth);
     }
 }
 
-void vehicle_draw_panels(uint32 player)
+static void draw_panels(uint32 player, MODEL_MESH *capture)
 {
-    FUNCTION_MARKER(0x800340F0, "SLUS_009.69");
     uint32 side;
     if (!(vehicle_damage[player].flags & 0x14))
         return;
@@ -159,7 +163,7 @@ void vehicle_draw_panels(uint32 player)
         angle = (uint32)angle + (uint32)car_part_specs[side].rest_angle;
         c = rcos(angle);
         s = rsin(angle);
-        model = vehicle_models[player].panel[side];
+        model = capture ? capture[side] : vehicle_models[player].panel[side];
         if (model.data)
         {
             sint16 vertex[3];
@@ -179,7 +183,7 @@ void vehicle_draw_panels(uint32 player)
             header->pos.x = vehicle_position[player].x + (rotated[0] << 8);
             header->pos.y = vehicle_position[player].y + (rotated[1] << 8);
             header->pos.z = vehicle_position[player].z + (rotated[2] << 8);
-            if (model_visible(&header->pos, &header->center, header->radius))
+            if (capture || model_visible(&header->pos, &header->center, header->radius))
             {
                 matrix.m[0][0] = 4096;
                 matrix.m[1][1] = (sint16)c;
@@ -188,12 +192,26 @@ void vehicle_draw_panels(uint32 player)
                 matrix.m[2][2] = (sint16)c;
                 MulMatrix0(&vehicle_orientation[player].transform, &matrix, &matrix);
                 geometry_set_object_view(&matrix, &header->pos);
-                model_draw_mesh(model);
+                if (capture)
+                    hd_panel(player, side, model);
+                else
+                    model_draw_mesh(model);
             }
         }
-        else
+        else if (!capture)
             part_surface(player, side, c, s);
     }
+}
+
+void hd_panels(uint32 player, MODEL_MESH *panels)
+{
+    draw_panels(player, panels);
+}
+
+void vehicle_draw_panels(uint32 player)
+{
+    FUNCTION_MARKER(0x800340F0, "SLUS_009.69");
+    draw_panels(player, NULL);
 }
 
 WHEEL_TILE wheel_tiles[4];
@@ -315,6 +333,7 @@ void vehicle_draw_simple_wheels(uint32 player)
         projected[2].vy = vertices[2][1];
         projected[2].vz = vertices[2][2];
         projected[2].pad = 0;
+        SVECTOR fourth = {vertices[3][0], vertices[3][1], vertices[3][2], 0};
         gte_project3_full_depth(projected, screen, project_depth, &flag);
         packet->p[1].attr = texture->tpage;
         packet->p[0].attr = texture->clut;
@@ -539,7 +558,7 @@ static void wheel_apply_tile(POLY_FT4 *packet, const WHEEL_TILE *texture)
     packet->p[0].attr = texture->clut;
 }
 
-void vehicle_draw_wheels(uint32 object_index)
+static void draw_wheels(uint32 object_index, sint32 capture)
 {
     FUNCTION_MARKER(0x8001896C, "SLUS_009.69");
     uint32 side;
@@ -618,7 +637,8 @@ void vehicle_draw_wheels(uint32 object_index)
         {
             xport_gte_write_control(5 + i, translations[side + 2 & 3][i]);
         }
-        wheel_draw_tread(object_index, side);
+        if (!capture)
+            wheel_draw_tread(object_index, side);
         vertices[0].vx = vertices[1].vx = vertices[2].vx = vertices[3].vx = (sint16)((side & 1) ? width : -width);
         vertices[0].vy = (sint16)extent_y[axis];
         vertices[0].vz = (sint16)extent_x[axis];
@@ -643,6 +663,30 @@ void vehicle_draw_wheels(uint32 object_index)
             speed = 0u - speed;
         texture_index = speed / 64;
         texture = &wheel_tiles[texture_index < 4 ? texture_index : 3];
+        if (capture)
+        {
+            POLY_FT4 tile = {0};
+            wheel_apply_tile(&tile, texture);
+            hd_pose(&wheel_packets[0][object_index][side][0], 0, 0, 0);
+            for (uint32 face = 0; face < 8; ++face)
+            {
+                // wind both tread triangles outward like the wheel sidewalls
+                const SVECTOR *strip = &wheel_tread_vertices[object_index][face * 2];
+                SVECTOR tread[4] = {strip[1], strip[0], strip[3], strip[2]};
+                hd_car_quad(tread, NULL, 0, 0);
+            }
+            uint32 color = gte_normal_color_col(&wheel_normals[side], 0x2C808080);
+            hd_car_quad(vertices, &tile, color, 0);
+            for (i = 0; i < 4; ++i)
+            {
+                vertices[i].vx = (sint16)(0 - (uint32)(uint16)vertices[i].vx);
+            }
+            SVECTOR swap = vertices[1];
+            vertices[1] = vertices[2];
+            vertices[2] = swap;
+            hd_car_quad(vertices, &tile, 0x202020, 0);
+            continue;
+        }
         packet = &wheel_packets[frame_state.buffer_index][object_index][side][0];
         wheel_apply_tile(packet, texture);
         gte_project3_full_depth(vertices, screen, z, &flags);
@@ -700,4 +744,14 @@ void vehicle_draw_wheels(uint32 object_index)
             }
         }
     }
+}
+
+void vehicle_draw_wheels(uint32 player)
+{
+    draw_wheels(player, 0);
+}
+
+void hd_wheels(uint32 player)
+{
+    draw_wheels(player, 1);
 }

@@ -32,6 +32,7 @@ typedef struct CIRCUIT_STREAM
 extern CIRCUIT_STREAM circuit_stream;
 
 void circuit_update_sections(uint32 port, sint32 track, sint32 progress);
+MODEL_MESH circuit_model(const STREAM_BUFFER *section, uint32 index);
 void circuit_draw_sections(uint32 port);
 void arena_draw_models(void);
 

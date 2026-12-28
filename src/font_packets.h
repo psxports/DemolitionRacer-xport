@@ -27,6 +27,7 @@ typedef struct FONT_PACKET_CACHE
 
 extern POLY_FT4 race_font_pool[1000];
 extern FONT_PACKET_STATE race_font;
+extern POLY_GT4 menu_font_pool[1000];
 extern FONT_PACKET_STATE menu_font;
 extern FONT_PACKET_CACHE race_font_cache;
 

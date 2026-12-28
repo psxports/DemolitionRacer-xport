@@ -242,10 +242,13 @@ void arena_draw_models(void)
     projection_state.ot_depth_shift = 0;
     camera_scale_matrices();
     SetRotMatrix(&geometry.view_rot);
+    hd_world_begin();
+    hd_world_section(0, -1, NULL, count);
     for (index = 0; (sint32)index < (sint32)count; ++index)
     {
         arena_draw_visible_model(circuit_stream.arena_models[index], 16384);
     }
+    hd_world_end();
     for (axis = 0; axis < 3; ++axis)
     {
         geometry.view_rot.t[axis] = ((uint32)translation[axis]);

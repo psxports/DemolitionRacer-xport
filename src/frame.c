@@ -25,7 +25,7 @@ static void loading_disc_draw(void)
     packet->p[3].xy.x = (sint16)((sint32)(21u * c - 21u * s) / 4096 + 277);
     packet->p[3].xy.y = (sint16)((sint32)(21u * s + 21u * c) / 4096 + 201);
     DrawSync(0);
-    DrawPrimNative(packet, sizeof(*packet));
+    hd_loading_disc(packet);
     DrawSync(0);
 }
 
@@ -63,6 +63,7 @@ void loading_screen_clear(void)
     FUNCTION_MARKER(0x8002B840, "SLUS_009.69");
     PSX_RECT rectangle = {0, 0, 320, 512};
     psx_bios_vsync_callback(NULL);
+    hd_loading_stop();
     ClearImage(&rectangle, 0, 0, 0);
 }
 
@@ -111,6 +112,7 @@ void loading_screen_show(const char *path)
     VSync(0);
     free(buffer);
     SetDispMask(1);
+    hd_loading_start();
     loading_disc_init();
 }
 
@@ -163,6 +165,7 @@ void frame_init_ordering_tables(uint32 ordering_table_entries)
 void frame_begin_draw(void)
 {
     FUNCTION_MARKER(0x80039908, "SLUS_009.69");
+    hd_begin_view();
     frame_clear_ordering_table(frame_state.current->ot, frame_state.ot_entries);
 }
 
@@ -182,7 +185,9 @@ void frame_submit_ordering_table(void)
 {
     FUNCTION_MARKER(0x80039A10, "SLUS_009.69");
     DrawSync(0);
+    hd_capture_begin(frame_tail);
     DrawOTag(frame_state.current->ot + frame_state.ot_entries - 1);
+    hd_capture_end();
     {
         sint32 valid = !(gpu_linked_submit_failed()) && !(gpu_transfer_observation_failed());
         XASSERT(valid);
@@ -192,6 +197,7 @@ void frame_submit_ordering_table(void)
 void frame_submit_buffer(uint32 buffer)
 {
     FUNCTION_MARKER(0x8003997C, "SLUS_009.69");
+    hd_view_buffer(buffer);
     PutDrawEnv(&frame_state.buffers[buffer].draw);
     PutDispEnv(&frame_state.buffers[buffer].display);
 }
