@@ -519,7 +519,7 @@ static uint32 race_assign_drivers(void)
     if (race_config.split_active == 0)
     {
         uint32 mode = race_flow.attract_active;
-        race_config.vehicle_count = 16;
+        race_config.vehicle_count = online_active() ? online_field_size() : 16;
         race_flow.control_kind[0] = mode != 0 ? 1 : 0;
         index = 1;
         if ((sint32)race_config.vehicle_count > 1)
@@ -593,7 +593,7 @@ static uint32 vehicle_init_active_slots(void)
         {
             uint32 part;
             vehicle_motion[index].owner = (uint8)index;
-            if (race_flow.control_kind[index] != 0)
+            if (race_flow.control_kind[index] != 0 && !online_driver(index))
             {
                 vehicle_drive[index].spec = &opponent_drive_spec;
                 vehicle_motion[index].mass = 32;
@@ -828,7 +828,7 @@ static uint32 race_position_grid(void)
                 if (game_selection.mode == 2)
                 {
                     flag = order == 0 ? 1 : 0;
-                    if (game_selection.player_count == 2 && order == 1)
+                    if (online_driver(order) || (game_selection.player_count == 2 && order == 1))
                         flag = 1;
                 }
                 race_position_vehicle(order, track, lateral + (order & 1), flag, sequence);

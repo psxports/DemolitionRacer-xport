@@ -85,11 +85,11 @@ void camera_evaluate_curve(const CAMERA_CURVE *curve, uint32 time, sint32 camera
     }
 }
 
-static uint32 camera_intro(uint32 port)
+static uint32 camera_intro(uint32 vehicle, uint32 port)
 {
     XASSERT(port < 2);
     uint32 i;
-    const sint32 *origin = vehicle_position[port].component;
+    const sint32 *origin = vehicle_position[vehicle].component;
     CAMERA_CURVE *curve = &race_camera[port].curve;
     uint32 intro_points[4][3];
     sint32 *camera = race_camera[port].pos.component;
@@ -406,8 +406,8 @@ uint32 camera_update(uint32 vehicle, uint32 port)
     if ((sint32)race_flow.intro_ticks > 0)
     {
         if ((sint32)race_flow.intro_ticks == 1)
-            return camera_apply_preset(vehicle_orientation[port].euler.component, 1, port);
-        return camera_intro(port);
+            return camera_apply_preset(vehicle_orientation[vehicle].euler.component, 1, port);
+        return camera_intro(vehicle, port);
     }
     if (race_flow.replay_active || race_flow.attract_active)
     {

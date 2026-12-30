@@ -175,7 +175,7 @@ static void ai_adjust_pace(void)
     {
         AI_DRIVER *cache = &ai_drivers[i];
         sint32 delta, factor, timer;
-        if (!race_flow.control_kind[i])
+        if (!race_flow.control_kind[i] || online_driver(i))
             continue;
         delta = vehicle_track[i].progress - leader;
         if (delta < -32)
@@ -244,7 +244,7 @@ static void vehicle_update_distance_modes(void)
             distance = physics_track_distance(left < right ? first : second, track);
         }
         vehicle_motion[i].player_distance = (uint16)distance;
-        if (distance < 30)
+        if (distance < 30 || online_driver(i))
         {
             if (vehicle_motion[i].distant)
             {
@@ -404,7 +404,7 @@ void race_update_track_drivers(void)
             vehicle_rev_at_start(i);
             continue;
         }
-        type = race_flow.control_kind[i];
+        type = online_driver(i) ? 0 : race_flow.control_kind[i];
         if (!type)
         {
             if (race_flow.standings[i].finished)
@@ -416,7 +416,7 @@ void race_update_track_drivers(void)
                     vehicle_drive[i].throttle = -256;
                     vehicle_drive[i].steering_q8 = 0x18000;
                 }
-                else
+                else if (!online_active())
                     race_flow.control_kind[i] = 1;
             }
             vehicle_update_full_physics(i);

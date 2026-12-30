@@ -23,7 +23,7 @@ static uint32 vehicle_draw_local(uint32 player)
     header->pos.y = vehicle_position[player].y;
     header->pos.z = vehicle_position[player].z;
     surface_effects.wheel_bank = 0;
-    if (race_config.last_local_player && frame_state.buffer_index != player || !race_camera[player].onboard)
+    if ((online_active() && online_slot() != player) || (race_config.last_local_player && frame_state.buffer_index != player) || !race_camera[player].onboard)
     {
         vehicle_apply_lighting(player);
         if (model_visible(&header->pos, &header->center, header->radius))
@@ -72,6 +72,8 @@ static uint32 vehicle_draw_ai(uint32 player)
     MODEL_MESH model;
     VECTOR components;
     sint32 values[3];
+    if (online_active() && player == online_slot() && race_camera[0].onboard)
+        return 0;
     if (vehicle_motion[player].distant)
     {
         hd_vehicle_outside(player, vehicle_models[player].base);

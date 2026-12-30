@@ -128,6 +128,8 @@ uint32 save_load(void)
 {
     FUNCTION_MARKER(0x800246B0, "SLUS_009.69");
     uint32 index, checksum = 0;
+    if (online_active())
+        return 0;
     /* Keep the original save block and validate it before applying settings */
     memset(&save_block, 0, sizeof(save_block));
     if (xport_load(&save_block, sizeof(save_block)) != sizeof(save_block) || save_block.header[0] != 'S' || save_block.header[1] != 'C')
@@ -155,6 +157,8 @@ uint32 save_write(void)
 {
     FUNCTION_MARKER(0x800247DC, "SLUS_009.69");
     uint32 idx;
+    if (online_active())
+        return 0;
     memset(&save_block, 0, sizeof(save_block));
     save_block.header[0] = 'S';
     save_block.header[1] = 'C';

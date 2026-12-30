@@ -2276,7 +2276,7 @@ static sint32 submit_world(DRAW_LAYER *layer, const HD_MODEL *asset, sint32 blen
         uniforms[22][1] = (float)(asset && asset->car);
         materials = layer->light.surface;
         // keep each local car bound to its own probe in both viewports
-        if (asset && asset->car && asset->car <= hd.views)
+        if (!online_active() && asset && asset->car && asset->car <= hd.views)
         {
             CAR_LIGHT *owner = &hd.layer[asset->car - 1].light;
             if (owner->ready && owner->owner == asset->car)
@@ -2624,7 +2624,7 @@ static void present_hd(void)
     }
     for (uint32 i = 0; hd.kind != FRAME_LOADING && i < hd.views; ++i)
     {
-        if (!prepare_light(hd.layer + i, i))
+        if (!prepare_light(hd.layer + i, online_active() ? online_slot() : i))
             goto finish;
     }
     if (hd.sun.active)
@@ -2787,6 +2787,12 @@ sint32 frame_step(FRAME_CLOCK *clock, uint32 scene)
             float phase = field < clock->field ? 1.f : ((float)(field - clock->field) + fract) / clock->fields;
             hd.phase = phase < 1.f ? phase : 1.f;
         }
+        present_frame();
+        clock->steps = 0;
+        return 0;
+    }
+    if (online_active() && !online_step(clock->kind, scene))
+    {
         present_frame();
         clock->steps = 0;
         return 0;

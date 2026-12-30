@@ -227,7 +227,7 @@ static uint32 hud_relative_heading(uint32 vehicle)
 static void hud_draw_wrong_way(uint32 vehicle)
 {
     FUNCTION_MARKER(0x800A7940, "GAME.BIN");
-    uint32 port = vehicle_motion[vehicle].owner, yaw, caution = 0;
+    uint32 port = online_active() ? 0 : vehicle_motion[vehicle].owner, yaw, caution = 0;
     sint32 segment = vehicle_track[vehicle].section;
     sint32 x = 150, y = 120;
     if (race_config.track_kind == 1)
@@ -286,7 +286,7 @@ void hud_draw_single(uint32 vehicle)
     switch ((game_selection.mode))
     {
         case 1u:
-            if (!vehicle_motion[vehicle].owner && !race_flow.finish_state)
+            if ((online_active() || !vehicle_motion[vehicle].owner) && !race_flow.finish_state)
                 hud_draw_wrong_way(vehicle);
             hud_draw_position(vehicle, 0, 0);
             hud_draw_time(0);
@@ -295,7 +295,7 @@ void hud_draw_single(uint32 vehicle)
             hud_draw_health(vehicle, 0);
             break;
         case 2u:
-            if (!vehicle_motion[vehicle].owner && !race_flow.finish_state)
+            if ((online_active() || !vehicle_motion[vehicle].owner) && !race_flow.finish_state)
                 hud_draw_wrong_way(vehicle);
             hud_draw_time(0);
             hud_draw_position(vehicle, 0, 0);
@@ -308,7 +308,7 @@ void hud_draw_single(uint32 vehicle)
         case 9u:
         case 10u:
         case 11u:
-            if (!vehicle_motion[vehicle].owner && !race_flow.finish_state)
+            if ((online_active() || !vehicle_motion[vehicle].owner) && !race_flow.finish_state)
                 hud_draw_wrong_way(vehicle);
             hud_draw_position(vehicle, 0, 0);
             hud_draw_points(vehicle, 0);
@@ -323,7 +323,7 @@ void hud_draw_single(uint32 vehicle)
             hud_draw_time(0);
             break;
         case 4u:
-            if (!vehicle_motion[vehicle].owner && !race_flow.finish_state)
+            if ((online_active() || !vehicle_motion[vehicle].owner) && !race_flow.finish_state)
                 hud_draw_wrong_way(vehicle);
             hud_draw_position(vehicle, 0, 1);
             hud_draw_time(0);

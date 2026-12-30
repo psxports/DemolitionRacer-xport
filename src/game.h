@@ -16,6 +16,7 @@
 #include "replay.h"
 #include "frame.h"
 #include "hd.h"
+#include "online.h"
 #include "packets.h"
 #include "finish_skull.h"
 #include "race_fade.h"

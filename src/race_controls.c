@@ -100,13 +100,16 @@ void race_input_apply(uint32 player, uint32 port)
     VEHICLE_DRIVE *inputs;
     uint32 steering_constant, turn_constant, speed, longitudinal, sensitivity, turn_limit;
     uint32 angle, product, positive, negative, acceleration, damping, steering;
-    if (race_flow.control_kind[player])
+    if (race_flow.control_kind[player] && !online_driver(player))
         return;
     inputs = &vehicle_drive[player];
-    if (!race_flow.replay_active)
-        replay_record(flags, player);
-    else
-        flags = replay_read(player);
+    if (!online_active())
+    {
+        if (!race_flow.replay_active)
+            replay_record(flags, player);
+        else
+            flags = replay_read(player);
+    }
     steering_constant = inputs->spec->steering_response;
     turn_constant = inputs->spec->turn_limit;
     speed = vehicle_motion[player].rear_speed >> 8;
@@ -207,6 +210,8 @@ void race_input_apply(uint32 player, uint32 port)
         inputs->throttle = flags & 32 ? (sint16)race_input.maps[port].throttle_scale : 0;
     }
 sound:;
+    if (online_active())
+        return;
     flags &= 0x6000;
     if (flags != race_input.sound_flags[player])
     {

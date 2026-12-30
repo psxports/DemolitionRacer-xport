@@ -144,7 +144,6 @@ static void pres_card_hide_four(void)
 /* Full PRES CFG 80093D1C through 80094140 */
 void main_menu_update(MENU_LABEL_ID object)
 {
-    menu_objects.node[menu_nav.grp[1]].disabled = pad_inputs[1].type == 255 ? 1 : 0;
     if (menu_session.save_load_phase < 3)
     {
         /* Load once on entry without memory-card polling or its countdown */
@@ -154,14 +153,24 @@ void main_menu_update(MENU_LABEL_ID object)
     }
     if ((pad_inputs[0].pressed & 0x4008u) != 0 && menu_flow.anim_phase == 0)
     {
+        if (object == LABEL_MULTIPLAYER)
+        {
+            audio_play_menu_sound(0);
+            menu_last_sel[0] = (uint8)menu_nav.sel;
+#if USE_NET
+            online_transition(21);
+#else
+            menu_flow.scr = 21;
+            menu_open(21);
+#endif
+            return;
+        }
         menu_session.save_load_phase = 3;
         pres_card_hide_four();
         menu_flow.action = 1;
         if (object == LABEL_OPTIONS)
             menu_flow.next_scr = 2;
         else if (object == LABEL_SINGLE_RACE)
-            menu_flow.next_scr = 7;
-        else if (object == LABEL_TWO_PLAYER && (sint16)menu_objects.node[menu_nav.grp[1]].disabled != 1)
             menu_flow.next_scr = 7;
         else if (object == LABEL_LEAGUE)
             menu_flow.next_scr = 11;
@@ -235,7 +244,7 @@ void mode_menu_update(MENU_LABEL_ID object)
         menu_flow.next_scr = 0;
         menu_flow.action = 3;
     }
-    else if ((pad_inputs[0].pressed & 0x4008u) != 0 && unlocks.mode_locked[game_selection.mode] != 1)
+    else if ((pad_inputs[0].pressed & 0x4008u) != 0 && (online_selecting() || unlocks.mode_locked[game_selection.mode] != 1))
     {
         audio_play_menu_sound(0);
         menu_flow.action = 1;
@@ -274,5 +283,5 @@ void mode_menu_update(MENU_LABEL_ID object)
     selected = game_selection.mode;
     XASSERT(selected < MENU_MODE_COUNT);
     menu_labels[LABEL_MODE_NAME].text[0] = menu_mode_names[selected];
-    menu_object_apply_flags(unlocks.mode_locked[selected] == 0 ? 16 : 8, (menu_objects.node + menu_nav.grp[1]));
+    menu_object_apply_flags(online_selecting() || unlocks.mode_locked[selected] == 0 ? 16 : 8, (menu_objects.node + menu_nav.grp[1]));
 }

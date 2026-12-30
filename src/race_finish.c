@@ -4,6 +4,12 @@ uint32 race_check_finish(void)
 {
     FUNCTION_MARKER(0x8001372C, "SLUS_009.69");
     uint32 mode = game_selection.mode, count, finished = 0, i;
+    if (online_active())
+    {
+        if (online_finished())
+            race_flow.stop_single = 1;
+        return 1;
+    }
     if (game_selection.player_count == 1)
     {
         if (mode >= 12)

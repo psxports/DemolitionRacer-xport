@@ -35,6 +35,7 @@ const uint32 xport_cd_setloc_table_address = 0;
 
 void xport_main(void)
 {
+    online_init();
     startup();
 }
 
@@ -56,9 +57,12 @@ void game_main_loop(void)
     sint32 mounted = cd_mount_stream_file("DATA/PRES.XA");
     XASSERT(mounted);
     CdInit();
-    (void)xport_fmv_play("DATA/INTRO.STR");
-    (void)xport_fmv_play_range("DATA/TATOU.STR", 86u, 0);
-    (void)xport_fmv_play_range("DATA/PIT.STR", 403u, 0);
+    if (!online_quick())
+    {
+        (void)xport_fmv_play("DATA/INTRO.STR");
+        (void)xport_fmv_play_range("DATA/TATOU.STR", 86u, 0);
+        (void)xport_fmv_play_range("DATA/PIT.STR", 403u, 0);
+    }
 #endif
     ResetGraph(0);
     SetGraphDebug(0);
@@ -158,6 +162,7 @@ void game_main_loop(void)
                 loading_screen_clear();
                 race_run();
             } while (race_flow.replay_requested == 1 || race_flow.repeat_requested == 1);
+            online_end();
             race_flow.attract_active = 0;
         }
         loading_screen_show("PRES\\LOADING.TIM");

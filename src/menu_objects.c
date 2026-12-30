@@ -13,7 +13,10 @@ static const MENU_LABEL menu_label_defaults[LABEL_COUNT] = {
     {0},
     [LABEL_MAIN_TITLE] = {1, 0, {"MAIN MENU", "MENU PRINCIPAL", "MENx PRINCIPAL", "HAUPTMENu", "MENU PRINCIPALE"}},
     [LABEL_SINGLE_RACE] = {2, 2, {"SINGLE RACE", "COURSE UN JOUEUR", "CARRERA INDIVIDUAL", "EINZELRENNEN", "GARA SINGOLA"}},
-    [LABEL_TWO_PLAYER] = {2, 2, {"TWO PLAYER", "DEUX JOUEURS", "DOS JUGADORES", "ZWEI SPIELER", "DUE GIOCATORI"}},
+    [LABEL_MULTIPLAYER] = {2, 2, {"MULTIPLAYER", "MULTIJOUEUR", "MULTIJUGADOR", "MEHRSPIELER", "MULTIGIOCATORE"}},
+    [LABEL_NET_CHAT] = {0, 0, {"CHAT", "CHAT", "CHAT", "CHAT", "CHAT"}},
+    [LABEL_ONLINE] = {2, 2, {"ONLINE", "ONLINE", "ONLINE", "ONLINE", "ONLINE"}},
+    [LABEL_TWO_PLAYER] = {2, 2, {"SPLIT SCREEN", "ECRAN PARTAGE", "PANTALLA DIVIDIDA", "GETEILTER BILDSCHIRM", "SCHERMO DIVISO"}},
     [LABEL_LEAGUE] = {2, 2, {"DEMOLITION LEAGUE", "CHAMPIONNAT DEMOLITION", "CAMPEONATO DE DEMOLICIyN", "CHAOS-MEISTERSCHAFT", "LEGA DEMOLITION"}},
     [LABEL_OPTIONS] = {2, 2, {"OPTIONS", "OPTIONS", "OPCIONES", "OPTIONEN", "OPZIONI"}},
     [LABEL_SELECT] = {0, 0, {"SELECT", "SELECTIONNER", "SELECCIONAR", "WfHLEN", "SCEGLI"}},
@@ -346,7 +349,7 @@ static const MENU_OBJECT_DESC menu_screen_0[] = {
     {4, 0,   {0},                               {0, 0}, {0, 0x000200D5},          {0x0000FC00, 0x000200D5}, {0x0000FC00, 0x000200D5}, {&menu_curves[4], &menu_curves[4]}, menu_children_2},
     {0, 4,   {.label = LABEL_SINGLE_RACE},      {0, 0}, {0x00020100, 77},         {0x00020400, 77},         {0x00020100, 0x0000FF80}, {&menu_curves[5], &menu_curves[6]}, NULL           },
     {0, 4,   {.label = LABEL_LEAGUE},           {5, 5}, {0x00020100, 101},        {0x0002FC00, 101},        {0x00020100, 368},        {&menu_curves[5], &menu_curves[6]}, NULL           },
-    {0, 260, {.label = LABEL_TWO_PLAYER},       {5, 5}, {0x00020100, 125},        {0x00020400, 125},        {0x00020100, 0x0000FF80}, {&menu_curves[5], &menu_curves[6]}, NULL           },
+    {0, 4,   {.label = LABEL_MULTIPLAYER},      {0, 0}, {0x00020100, 125},        {0x0002FC00, 125},        {0x00020100, 368},        {&menu_curves[5], &menu_curves[6]}, NULL           },
     {0, 4,   {.label = LABEL_OPTIONS},          {0, 0}, {0x00020100, 149},        {0x0002FC00, 149},        {0x00020100, 368},        {&menu_curves[5], &menu_curves[6]}, NULL           },
 };
 
@@ -630,28 +633,154 @@ static const MENU_OBJECT_DESC menu_cursor_parts[] = {
     {3, 112, {.gradient = {90, 30, 0, 0, {{0, 0, 32}, {0, 0, 32}, {0, 0, 16}, {0, 0, 0}}}}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {&menu_curves[0], &menu_curves[1]}, NULL},
 };
 
+static MENU_OBJECT_DESC multiplayer_menu[5];
+#if USE_NET
+static MENU_OBJECT_DESC server_menu[19], keyboard_menu[47];
+static uint32 chat_index, footer_index;
+
+void menu_chat_hint(uint32 center_y)
+{
+    MENU_OBJECT *hint = menu_objects.node + chat_index;
+    hint[0].blink = hint[1].blink = center_y ? 0 : 0x8000;
+    if (center_y)
+    {
+        MENU_OBJECT_DESC *label = hint->desc;
+        label->start[1] = label->pos[1] = label->end[1] = 0x00020000 | center_y;
+    }
+}
+
+static const MENU_CHILD chat_hint[] = {
+    {0, 0, {.label = LABEL_NET_CHAT}, {320, 213}},
+    {1, 0, {.sprite = "square"}, {0x2000FFFD, 0x0000FFFD}},
+    {8},
+};
+#endif
+
+static void multiplayer_layout(uint32 mode)
+{
+    if (mode == 21)
+    {
+        memcpy(multiplayer_menu, menu_screen_14, sizeof(multiplayer_menu));
+        multiplayer_menu[0].content.label = LABEL_NET_TITLE;
+        menu_labels[LABEL_NET_TITLE] = menu_labels[LABEL_MULTIPLAYER];
+        menu_labels[LABEL_NET_TITLE].font = 1;
+        menu_labels[LABEL_NET_TITLE].style = 0;
+        multiplayer_menu[1].content.label = LABEL_ONLINE;
+        multiplayer_menu[2].content.label = LABEL_TWO_PLAYER;
+    }
+#if USE_NET
+    if (mode == 22)
+    {
+        for (uint32 i = 0; i < 16; ++i)
+        {
+            // use the alternating entrances and paired delays from options
+            server_menu[i] = i ? menu_screen_2[5 + (i - 1) % 6] : menu_screen_14[0];
+            server_menu[i].content.label = LABEL_NET_TITLE + i;
+            MENU_LABEL *label = menu_labels + LABEL_NET_TITLE + i;
+            *label = menu_labels[i ? LABEL_CIRCUIT : LABEL_SINGLE_EVENT];
+            label->text[game_selection.language] = " ";
+        }
+        server_menu[16] = menu_screen_14[3];
+        server_menu[17] = menu_screen_14[4];
+        server_menu[17].pos[0] = 0x000101DC;
+        server_menu[17].start[0] = server_menu[17].end[0] = 0x0001FDDC;
+        server_menu[17].children = chat_hint;
+        server_menu[18] = menu_screen_14[4];
+        menu_last_sel[22] = 0;
+    }
+    if (mode == 23)
+    {
+        static const char digits[10][2] = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
+        memcpy(keyboard_menu, menu_screen_17, 3 * sizeof(*keyboard_menu));
+        for (uint32 i = 0; i < 40; ++i)
+        {
+            MENU_OBJECT_DESC *key = keyboard_menu + 3 + i;
+            *key = menu_screen_17[3 + i % 30];
+            key->pos[1] = 43 + 30 * (i / 10);
+            if (i >= 30)
+            {
+                key->content.label = LABEL_NET_DIGIT + i - 30;
+                menu_labels[key->content.label] = menu_labels[LABEL_KEY_A];
+                menu_labels[key->content.label].text[game_selection.language] = digits[i - 30];
+            }
+        }
+        memcpy(keyboard_menu + 43, menu_screen_17 + 33, 4 * sizeof(*keyboard_menu));
+        if (online_chat_editing())
+        {
+            keyboard_menu[43] = menu_screen_14[1];
+            keyboard_menu[43].pos[1] = 177;
+            keyboard_menu[43].flags = 0;
+            keyboard_menu[43].content.label = LABEL_NET_INPUT;
+            menu_labels[LABEL_NET_INPUT] = menu_labels[LABEL_CIRCUIT];
+        }
+        menu_last_sel[23] = 0;
+    }
+#endif
+}
+
+static void lan_menu_input(MENU_LABEL_ID object)
+{
+    uint32 buttons = pad_inputs[0].pressed;
+    for (uint32 i = 0; i < menu_nav.count; ++i)
+    {
+        MENU_OBJECT *row = menu_objects.node + menu_nav.object_ref[i] - 1;
+        if (row->desc->content.label == LABEL_TWO_PLAYER)
+            row->disabled = pad_inputs[1].type == 255;
+    }
+    if (buttons & 0x1000)
+    {
+        audio_play_menu_sound(1);
+#if USE_NET
+        online_transition(0);
+#else
+        menu_flow.scr = 0;
+        menu_open(0);
+#endif
+    }
+    else if (buttons & 0x4008)
+    {
+        audio_play_menu_sound(0);
+        if (object == LABEL_TWO_PLAYER)
+        {
+            if (pad_inputs[1].type == 255)
+                return;
+            menu_flow.action = 1;
+            menu_flow.next_scr = 7;
+        }
+#if USE_NET
+        else
+            online_browser();
+#endif
+    }
+}
+
 static const MENU_SCREEN menu_screens[] = {
-    {main_menu_init,             main_menu_update,            menu_screen_0,  12},
-    {NULL,                       language_menu_input,         menu_screen_1,  7 },
-    {NULL,                       options_menu_input,          menu_screen_2,  11},
-    {track_menu_init,            track_menu_input,            menu_screen_3,  12},
-    {vehicle_menu_init,          vehicle_menu_input,          menu_screen_4,  15},
-    {screen_menu_init,           screen_menu_input,           menu_screen_5,  8 },
-    {sound_menu_init,            sound_menu_input,            menu_screen_6,  11},
-    {mode_menu_init,             mode_menu_update,            menu_screen_7,  11},
-    {NULL,                       settings_menu_input,         menu_screen_8,  11},
-    {paint_menu_init,            paint_menu_input,            menu_screen_9,  22},
-    {NULL,                       NULL,                        menu_screen_10, 3 },
-    {league_progress_menu_init,  league_progress_menu_input,  menu_screen_11, 7 },
-    {league_selection_menu_init, league_selection_menu_input, menu_screen_12, 10},
-    {unlock_notice_menu_init,    unlock_notice_menu_input,    menu_screen_13, 2 },
-    {NULL,                       single_event_menu_input,     menu_screen_14, 5 },
-    {split_mode_menu_init,       split_mode_menu_input,       menu_screen_15, 11},
-    {split_vehicle_menu_init,    split_vehicle_menu_input,    menu_screen_16, 14},
-    {player_name_menu_init,      player_name_menu_input,      menu_screen_17, 37},
-    {NULL,                       high_scores_menu_input,      menu_screen_18, 5 },
-    {card_menu_init,             card_menu_update,            menu_screen_19, 7 },
-    {controller_menu_init,       controller_menu_input,       menu_screen_20, 3 },
+    {main_menu_init,             main_menu_update,            menu_screen_0,    sizeof(menu_screen_0) / sizeof(*menu_screen_0)},
+    {NULL,                       language_menu_input,         menu_screen_1,    7                                             },
+    {NULL,                       options_menu_input,          menu_screen_2,    11                                            },
+    {track_menu_init,            track_menu_input,            menu_screen_3,    12                                            },
+    {vehicle_menu_init,          vehicle_menu_input,          menu_screen_4,    15                                            },
+    {screen_menu_init,           screen_menu_input,           menu_screen_5,    8                                             },
+    {sound_menu_init,            sound_menu_input,            menu_screen_6,    11                                            },
+    {mode_menu_init,             mode_menu_update,            menu_screen_7,    11                                            },
+    {NULL,                       settings_menu_input,         menu_screen_8,    11                                            },
+    {paint_menu_init,            paint_menu_input,            menu_screen_9,    22                                            },
+    {NULL,                       NULL,                        menu_screen_10,   3                                             },
+    {league_progress_menu_init,  league_progress_menu_input,  menu_screen_11,   7                                             },
+    {league_selection_menu_init, league_selection_menu_input, menu_screen_12,   10                                            },
+    {unlock_notice_menu_init,    unlock_notice_menu_input,    menu_screen_13,   2                                             },
+    {NULL,                       single_event_menu_input,     menu_screen_14,   5                                             },
+    {split_mode_menu_init,       split_mode_menu_input,       menu_screen_15,   11                                            },
+    {split_vehicle_menu_init,    split_vehicle_menu_input,    menu_screen_16,   14                                            },
+    {player_name_menu_init,      player_name_menu_input,      menu_screen_17,   37                                            },
+    {NULL,                       high_scores_menu_input,      menu_screen_18,   5                                             },
+    {card_menu_init,             card_menu_update,            menu_screen_19,   7                                             },
+    {controller_menu_init,       controller_menu_input,       menu_screen_20,   3                                             },
+    {NULL,                       lan_menu_input,              multiplayer_menu, 5                                             },
+#if USE_NET
+    {NULL,                       NULL,                        server_menu,      19                                            },
+    {NULL,                       NULL,                        keyboard_menu,    47                                            },
+#endif
 };
 
 void menu_object_packets_init(void)
@@ -687,6 +816,7 @@ void menu_open(uint32 mode)
     FUNCTION_MARKER(0x8009EF04, "PRES.BIN");
     uint32 value;
     const MENU_SCREEN *screen = &menu_screens[mode];
+    multiplayer_layout(mode);
     const MENU_OBJECT_DESC *object;
     const MENU_CURVE *curve;
     uint32 index, count, candidate, left, right;
@@ -706,10 +836,30 @@ void menu_open(uint32 mode)
     for (index = 0; index < screen->count; ++index)
     {
         object = screen->objects + index;
+#if USE_NET
+        if (mode == 23 && index == 43 && online_chat_editing())
+            menu_nav.grp[1] = menu_objects.count;
+        if (mode == 22 && object->children == menu_children_2)
+            footer_index = menu_objects.count;
+        if (mode == 22 && object->children == chat_hint)
+            chat_index = menu_objects.count;
+        if (mode == 23 && (index == 1 || index == 2 || (index == 44 && online_chat_editing())))
+            continue;
+#endif
+#if !USE_NET
+        if (mode == 21 && index == 1)
+            continue;
+#endif
         /* Omit LOAD/SAVE and SCREEN CONFIGURATION from navigation and rendering */
         if (mode == 2 && (index == 5 || index == 7))
             continue;
+        uint32 first = menu_objects.count;
         menu_object_create(object);
+        if (online_selecting() && (index == 1 || index == 2 || (mode == 4 && index == 3)))
+        {
+            for (uint32 j = first; j < menu_objects.count; ++j)
+                menu_objects.node[j].blink = 0x8000;
+        }
         if (mode == 2 && object->flags & 4)
         {
             /* Close the removed rows while keeping the four options centered */
@@ -1033,11 +1183,11 @@ static void menu_cursor_update(void)
     MENU_OBJECT *current, *previous;
     uint32 current_x, previous_x, current_flags, previous_flags, half, factor;
     uint32 left_current, left_previous, right_current, right_previous, position;
-    if (menu_objects.node[base].phase[0] == 4096 && menu_objects.node[base].phase[1] == 4096 && !menu_flow.transition_ticks && menu_session.input_enabled && menu_flow.paint_mode == PAINT_NAVIGATION && pres_menu_buttons())
+    if (menu_objects.node[base].phase[0] == 4096 && menu_objects.node[base].phase[1] == 4096 && !menu_flow.transition_ticks && menu_session.input_enabled && menu_flow.paint_mode == PAINT_NAVIGATION && menu_flow.scr != 22 && pres_menu_buttons())
     {
         old = menu_nav.sel;
         menu_nav.prev = old;
-        if (menu_flow.scr != 17)
+        if (menu_flow.scr != 17 && menu_flow.scr != 23)
         {
             if (pres_menu_buttons() & 0x40)
             {
@@ -1055,6 +1205,17 @@ static void menu_cursor_update(void)
                 menu_nav.sel = position - 1;
                 audio_play_menu_sound(0);
             }
+        }
+        else if (menu_flow.scr == 23)
+        {
+            uint32 b = pres_menu_buttons(), row = old / 10, column = old % 10;
+            if (b & 0x50)
+                row = (row + (b & 16 ? 3 : 1)) % 4;
+            if (b & 0xa0)
+                column = (column + (b & 128 ? 9 : 1)) % 10;
+            menu_nav.sel = row * 10 + column;
+            if (menu_nav.sel != old)
+                audio_play_menu_sound(0);
         }
         else
         {
@@ -1108,7 +1269,7 @@ static void menu_cursor_update(void)
     }
     current = (menu_nav.object_ref[menu_nav.sel] ? menu_objects.node + menu_nav.object_ref[menu_nav.sel] - 1 : NULL);
     previous = (menu_nav.object_ref[menu_nav.prev] ? menu_objects.node + menu_nav.object_ref[menu_nav.prev] - 1 : NULL);
-    if (menu_flow.scr == 17)
+    if (menu_flow.scr == 17 || menu_flow.scr == 23)
     {
         current->size[0] = 15;
         previous->size[0] = 15;
@@ -1138,7 +1299,7 @@ static void menu_cursor_update(void)
     pres_cursor_object(base, 2)->pos[0] = position;
     position = pres_cursor_object(base, 0)->pos[1];
     pres_cursor_object(base, 2)->pos[1] = position;
-    if (menu_flow.scr != 17)
+    if (menu_flow.scr != 17 && menu_flow.scr != 23)
         position = ((uint16)current->desc->pos[0]) - pres_cursor_object(base, 2)->pos[0] + 1;
     else
         position = 24;
@@ -1160,7 +1321,7 @@ static void menu_cursor_update(void)
     position = pres_cursor_object(base, 0)->pos[1];
     pres_cursor_object(base, 3)->pos[1] = position;
     position = (uint16)current->desc->pos[0];
-    if (menu_flow.scr != 17)
+    if (menu_flow.scr != 17 && menu_flow.scr != 23)
     {
         pres_cursor_object(base, 1)->pos[0] = position;
         position = pres_cursor_object(base, 3)->pos[0] - pres_cursor_object(base, 1)->pos[0] + 1;
@@ -1251,6 +1412,19 @@ void menu_update(uint32 menu)
 {
     FUNCTION_MARKER(0x800A0080, "PRES.BIN");
     MENU_LABEL_ID object = LABEL_NONE;
+#if USE_NET
+    if (online_transition_step())
+    {
+        menu_animate_objects();
+        return;
+    }
+    if (menu == 22 || menu == 23)
+    {
+        online_menu();
+        menu_animate_objects();
+        return;
+    }
+#endif
     if (menu_flow.next_scr != 0xFFFFFFFF || menu_flow.action == 7)
     {
         if (!menu_flow.anim_phase && !menu_flow.transition_ticks)
@@ -1279,6 +1453,8 @@ void menu_update(uint32 menu)
             menu_screens[menu].input(object);
     }
     menu_animate_objects();
+    if (online_selecting())
+        online_selection_step();
 }
 
 static uint32 pres_truncate_fixed(uint32 value)
@@ -1563,6 +1739,17 @@ void menu_objects_draw(void)
     for (index = 0; (sint32)index < (sint32)menu_objects.count; ++index)
     {
         entry = menu_objects.node + index;
+#if USE_NET
+        // replace the entire footer behind the chat prompt
+        if (menu_flow.scr == 22 && index == footer_index && online_chat_draw((sint32)entry->pos[0]))
+        {
+            while (index + 1 < count && menu_objects.node[index + 1].parent == entry)
+            {
+                ++index;
+            }
+            continue;
+        }
+#endif
         if (entry->blink & 0x8000 && index != menu_nav.cursor_first + 4)
             continue;
         x = entry->pos[0];
@@ -1572,7 +1759,7 @@ void menu_objects_draw(void)
         if ((sint32)(y + entry->size[1]) < 0 || (sint32)y >= 241)
             continue;
         if (index == menu_nav.cursor_first || index == menu_nav.cursor_first + 1 || index == menu_nav.cursor_first + 2 || index == menu_nav.cursor_first + 3 || index == menu_nav.cursor_first + 4)
-            if (!menu_objects.cursor_visible)
+            if (!menu_objects.cursor_visible || ((menu_flow.scr >= 21 || online_selecting()) && (menu_flow.transition_ticks || menu_flow.anim_phase)))
                 continue;
         object = entry->desc;
         type = (sint32)(sint16)object->type;
@@ -1586,7 +1773,7 @@ void menu_objects_draw(void)
                     break;
                 XASSERT(!((label->font & 0x7F) >= 3));
                 y = entry->pos[1] + menu_fonts.row[label->font & 0x7F].baseline;
-                if (menu_nav.object_ref[menu_nav.sel] == index + 1 && menu_objects.node[menu_nav.cursor_first].phase[1] == 4096 && (sint16)entry->disabled == 0)
+                if ((menu_flow.scr != 22 || menu_objects.cursor_visible) && menu_nav.object_ref[menu_nav.sel] == index + 1 && menu_objects.node[menu_nav.cursor_first].phase[1] == 4096 && (sint16)entry->disabled == 0)
                     style = 1;
                 else if ((sint16)entry->disabled == 1)
                     style = 7;

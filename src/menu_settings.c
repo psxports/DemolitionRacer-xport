@@ -115,6 +115,8 @@ void high_scores_menu_input(MENU_LABEL_ID object)
 static uint32 pres_calibration_detect(uint32 port)
 {
     uint32 waited = 0;
+    if (online_active())
+        return pad_inputs[port].type == 0x7000;
     for (;;)
     {
         uint32 state = PadGetStatePSX(port << 4);

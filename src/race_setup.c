@@ -194,7 +194,8 @@ static uint32 race_run_single(void)
             race_font_set_color(3);
             race_message(replay_labels[game_settings.language], 320);
         }
-        cheats_update();
+        if (!online_active())
+            cheats_update();
         race_font_packets_begin();
         race_input_encode(0);
         if (!race_flow.attract_active)
@@ -213,7 +214,10 @@ static uint32 race_run_single(void)
         frame_select_next_buffer();
         frame_begin_draw();
         scene_packets_begin();
-        race_input_apply(0, 0);
+        if (online_active())
+            online_drive();
+        else
+            race_input_apply(0, 0);
         if (race_config.track_kind)
         {
             arena_update_drivers();
@@ -231,7 +235,7 @@ static uint32 race_run_single(void)
             race_flow.pending_pickup = 0;
         }
         track_map_vehicles();
-        audio_reverb_update(0);
+        audio_reverb_update(online_slot());
         audio_update_vehicle_voices();
         audio_update_spatial_voices();
         race_update_scores_and_shields();
@@ -239,18 +243,23 @@ static uint32 race_run_single(void)
         effects_advance_damage();
         race_update_standings();
         car_parts_update_all();
-        camera_update(0, 0);
+        camera_update(online_slot(), 0);
         vehicle_apply_surface_effect(0);
         audio_update_surface_loop(0, 0, vehicle_ground[0].surface_type);
         debris_update();
         flare_build();
-        hud_draw_single(0);
+        hud_draw_single(online_slot());
+        if (online_pause_label())
+        {
+            race_font_set_color(3);
+            race_message(online_pause_label(), 320);
+        }
         if (race_flow.attract_active || race_flow.replay_active == 1 || !pad_vibration[0])
             pads_set_rumble(0, 0, 0);
         else
             vehicle_update_rumble(0, 0);
         argument = ~0;
-        if (!vehicle_ground[0].airborne_mask && race_flow.replay_active != 1 && !race_flow.attract_active)
+        if (!vehicle_ground[online_slot()].airborne_mask && race_flow.replay_active != 1 && !race_flow.attract_active)
             argument = 0;
         sky_draw(argument);
         surface_update_trails();
@@ -259,7 +268,7 @@ static uint32 race_run_single(void)
             arena_draw_models();
         else
         {
-            circuit_update_sections(0, (sint32)vehicle_track[0].next_section, (sint32)vehicle_track[0].progress);
+            circuit_update_sections(0, (sint32)vehicle_track[online_slot()].next_section, (sint32)vehicle_track[online_slot()].progress);
             circuit_draw_sections(0);
         }
         level_dispatch(LEVEL_UPDATE);
@@ -296,7 +305,7 @@ static uint32 race_run_single(void)
         }
         else if (!race_flow.finish_state)
         {
-            if (pause_run())
+            if (!online_active() && pause_run())
                 frame_clock_reset(&clock);
             if (race_clock.tick >= 0x4651)
                 race_flow.stop_single = 1;
@@ -311,7 +320,7 @@ static uint32 race_run_single(void)
     audio_pause_voices();
     pads_set_rumble(0, 0, 0);
     resource_stream_shutdown();
-    if (!race_flow.skip_results && !race_flow.attract_active && !race_flow.repeat_requested)
+    if (!online_active() && !race_flow.skip_results && !race_flow.attract_active && !race_flow.repeat_requested)
         results_run();
     DrawSync(0);
     VSync(0);
@@ -550,9 +559,9 @@ static uint32 race_update_standings(void)
             second_distance = (uint16)vehicle_track[second].progress;
             if (game_selection.mode == 2)
             {
-                if ((sint32)race_config.last_local_player >= (sint32)first)
+                if (online_driver(first) || (sint32)race_config.last_local_player >= (sint32)first)
                     first_distance = level_info.start_section - first_distance;
-                if ((sint32)race_config.last_local_player >= (sint32)second)
+                if (online_driver(second) || (sint32)race_config.last_local_player >= (sint32)second)
                     second_distance = level_info.start_section - second_distance;
             }
             if (race_flow.standings[first].finished || race_flow.standings[second].finished)
@@ -564,7 +573,7 @@ static uint32 race_update_standings(void)
             if ((sint16)progress_cache[first] == -16383)
             {
                 first_progress = track_section_fraction(&vehicle_track[first], vehicle_position[first].component);
-                if (game_selection.mode == 2 && (sint32)first < (sint32)game_selection.player_count)
+                if (game_selection.mode == 2 && (online_driver(first) || (sint32)first < (sint32)game_selection.player_count))
                     first_progress = 256 - first_progress;
                 progress_cache[first] = (uint16)first_progress;
             }
@@ -573,7 +582,7 @@ static uint32 race_update_standings(void)
             if ((sint16)progress_cache[second] == -16383)
             {
                 second_progress = track_section_fraction(&vehicle_track[second], vehicle_position[second].component);
-                if (game_selection.mode == 2 && (sint32)second < (sint32)game_selection.player_count)
+                if (game_selection.mode == 2 && (online_driver(second) || (sint32)second < (sint32)game_selection.player_count))
                     second_progress = 256 - second_progress;
                 progress_cache[second] = (uint16)second_progress;
             }
@@ -599,7 +608,7 @@ static uint32 race_update_standings(void)
         next_lap = lap + 1;
         if (game_selection.mode == 2)
         {
-            if (index == 0 || game_selection.player_count == game_selection.mode && index == 1)
+            if (online_driver(index) || index == 0 || game_selection.player_count == game_selection.mode && index == 1)
             {
                 crossed = (sint32)((vehicle_track[index].progress) - baseline) < (sint32)(0 - next_lap * track_world.lap_period);
             }

@@ -166,7 +166,7 @@ void arena_update_drivers(void)
         for (index = 0; (sint32)index < (sint32)race_config.vehicle_count; ++index)
         {
             AI_DRIVER *cache = &ai_drivers[index];
-            if (!race_flow.control_kind[index])
+            if (!race_flow.control_kind[index] || online_driver(index))
                 continue;
             switch (cache->action)
             {

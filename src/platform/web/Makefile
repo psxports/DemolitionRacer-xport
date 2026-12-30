@@ -2,8 +2,10 @@ PROJECT_ROOT := ../../..
 SHORT_NAME := DR
 FULL_NAME := Demolition Racer
 CONFIG ?= Release
+USE_NET ?= 1
 APP_SOURCES := \
 	../../main_loop.c \
+	../../online.c \
 	../../menu_flow.c \
 	../../data.c \
 	../../textures.c \

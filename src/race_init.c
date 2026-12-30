@@ -694,7 +694,7 @@ void vehicle_reset_damage(uint32 mask)
             vehicle_damage[index].flags = 0;
             vehicle_damage[index].light_mask = 255;
             vehicle_damage[index].total = 0;
-            if ((sint32)race_config.last_local_player < (sint32)index)
+            if (!online_driver(index) && (sint32)race_config.last_local_player < (sint32)index)
             {
                 value = level_info.health[race_config.primary_vehicle].opponent * race_roster[index].health_scale;
                 if ((sint32)value < 0)

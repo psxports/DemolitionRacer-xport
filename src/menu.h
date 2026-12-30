@@ -133,7 +133,14 @@ typedef enum MENU_LABEL_ID
     LABEL_EXIT,
     LABEL_SCORES_TITLE,
     LABEL_SCORES_HELP,
-    LABEL_COUNT
+    LABEL_MULTIPLAYER,
+    LABEL_ONLINE,
+    LABEL_NET_DIGIT,
+    LABEL_NET_INPUT = LABEL_NET_DIGIT + 10,
+    LABEL_NET_CHAT,
+    LABEL_NET_TITLE,
+    LABEL_NET_ROW,
+    LABEL_COUNT = LABEL_NET_ROW + 15
 } MENU_LABEL_ID;
 
 typedef struct MENU_LABEL
@@ -303,6 +310,9 @@ typedef struct MENU_OBJECT_PACKETS
 {
     POLY_FT4 sprite[256];
     POLY_GT4 gradient[256];
+#if USE_NET
+    POLY_G4 chat[2][4];
+#endif
 } MENU_OBJECT_PACKETS;
 
 extern MENU_OBJECT_PACKETS menu_object_packets;
@@ -379,6 +389,7 @@ void menu_enter(void);
 void menu_open(uint32 mode);
 void menu_update(uint32 menu);
 void menu_begin_exit(void);
+void menu_chat_hint(uint32 center_y);
 void menu_advance(void);
 
 void menu_model_packets_init(void);

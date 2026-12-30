@@ -39,6 +39,10 @@
     <WholeProgramOptimization>true</WholeProgramOptimization>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <USE_NET Condition="'$(USE_NET)'==''">1</USE_NET>
+  </PropertyGroup>
+  <Import Project="..\..\..\..\xport\src\platform\win\net.props" />
   <ImportGroup Label="ExtensionSettings">
     <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
   </ImportGroup>
@@ -126,6 +130,8 @@
     <ClCompile Include="..\..\player_names.c" />
     <ClCompile Include="..\..\controller.c" />
     <ClCompile Include="..\..\input.c" />
+    <ClCompile Include="..\..\online.c" />
+    <ClInclude Include="..\..\online.h" />
     <ClCompile Include="..\..\save.c" />
     <ClCompile Include="..\..\..\..\xport\src\psx.c" />
     <ClCompile Include="..\..\..\..\xport\src\vid_ogl.c" />
@@ -147,7 +153,7 @@
   <PropertyGroup Label="XportTemplateSync">
     <UseXcrt Condition="'$(UseXcrt)'==''">true</UseXcrt>
     <XcrtEnabled>false</XcrtEnabled>
-    <XcrtEnabled Condition="'$(Configuration)'=='Release' and '$(UseXcrt)'=='true' and '$(LockstepDebug)'!='true'">true</XcrtEnabled>
+    <XcrtEnabled Condition="'$(Configuration)'=='Release' and '$(USE_NET)'!='1' and '$(UseXcrt)'=='true' and '$(LockstepDebug)'!='true'">true</XcrtEnabled>
     <OutDir>$(ProjectDir)..\..\..\bin\</OutDir>
     <IntDir>$(ProjectDir)..\..\..\_build\$(NativeArch)\$(Configuration)\</IntDir>
     <LinkIncremental>false</LinkIncremental>

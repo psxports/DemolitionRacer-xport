@@ -293,11 +293,12 @@ uint32 audio_update_vehicle_voices(void)
             }
         }
     }
-    hazard = ((vehicle_damage[0].flags | vehicle_damage[1].flags) & 2u) ? 1 : 0;
+    uint32 local = online_slot();
+    hazard = ((online_active() ? vehicle_damage[local].flags : (vehicle_damage[0].flags | vehicle_damage[1].flags)) & 2u) ? 1 : 0;
     if (hazard != sound_control.hazard)
     {
         if (hazard)
-            audio_play_sound(21, 11, 4096, 4096, vehicle_position[0].component, vehicle_velocity[0].component);
+            audio_play_sound(21, 11, 4096, 4096, vehicle_position[local].component, vehicle_velocity[local].component);
         else
             audio_stop_voice(11);
         sound_control.hazard = (uint8)hazard;
@@ -305,7 +306,8 @@ uint32 audio_update_vehicle_voices(void)
     for (player = 0; (sint32)player <= (sint32)race_config.last_local_player; ++player)
     {
         uint32 voice = player * 32;
-        sint32 speed = vehicle_drive[player].rpm, state = vehicle_drive[player].throttle;
+        uint32 car = online_active() ? local : player;
+        sint32 speed = vehicle_drive[car].rpm, state = vehicle_drive[car].throttle;
         uint32 value = speed - 4000 - (256 - state) / 4;
         sint32 pitch = audio_div(audio_div(value << 12, 5000) * 4u, 5) + 4096;
         sint32 amount = speed / 2 + 2048;
@@ -314,10 +316,10 @@ uint32 audio_update_vehicle_voices(void)
         if (amount >= 3073)
             amount = 3072;
         sound_voices[voice / 32].gain = amount;
-        if (high && !sound_control.engine_high[player] && vehicle_motion[player].front_speed < 7680)
-            audio_play_sound(40, -1, 2048, pitch, vehicle_position[player].component, NULL);
+        if (high && !sound_control.engine_high[player] && vehicle_motion[car].front_speed < 7680)
+            audio_play_sound(40, -1, 2048, pitch, vehicle_position[car].component, NULL);
         sound_control.engine_high[player] = (uint8)high;
-        ratio = audio_div((uint32)vehicle_damage[player].total << 12, vehicle_damage[player].limit);
+        ratio = audio_div((uint32)vehicle_damage[car].total << 12, vehicle_damage[car].limit);
         if ((sint32)ratio > (sint32)maximum)
             maximum = ratio;
     }
@@ -330,7 +332,7 @@ uint32 audio_update_vehicle_voices(void)
         uint32 numerator = (sound_voices[0].pitch + 9000) * 2;
         uint32 frequency = (uint32)((sint32)(((sint32)(((sint64)(sint32)numerator * (sint32)0x92492493) >> 32)) + numerator) >> 2) - (uint32)((sint32)numerator >> 31);
         if (soundmode != sound_control.boost_mode)
-            audio_play_sound(soundmode - 1, 12, amount, (sint32)frequency, vehicle_position[0].component, vehicle_velocity[0].component);
+            audio_play_sound(soundmode - 1, 12, amount, (sint32)frequency, vehicle_position[local].component, vehicle_velocity[local].component);
         sound_voices[12].pitch = frequency;
         sound_voices[12].gain = amount;
     }

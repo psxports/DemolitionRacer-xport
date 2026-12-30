@@ -306,6 +306,7 @@ void menu_enter(void)
     menu_flow.step = 0;
     menu_flow.route = 0;
     menu_open(menu_flow.scr);
+    online_enter();
     menu_load_screen_tim("FRONTEND\\SCREENS\\SKULL.TIM", &menu_background_tim, sizeof(menu_background_tim), 512, 256);
     loading_screen_clear();
     rectangle.x = 0;
@@ -402,8 +403,11 @@ static void menu_run(void)
             menu_update(menu);
         }
         menu_flow.frame += 1;
-        menu_record_commands();
-        menu_check_unlock_sequence();
+        if (menu_flow.scr < 21 && !online_selecting())
+        {
+            menu_record_commands();
+            menu_check_unlock_sequence();
+        }
         if (menu_flow.scr == 0)
         {
             if (menu_session.attract_ticks == 0)

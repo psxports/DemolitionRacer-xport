@@ -59,6 +59,8 @@ void track_menu_init(void)
     index = 64 + menu_flow.track_grp * 16 + menu_flow.track_category;
     XASSERT(index < sizeof(track_routes));
     index = track_routes[index];
+    if (online_selecting())
+        index = online_track(0) % 15;
     game_selection.track = index;
     XASSERT(game_selection.track < UNLOCK_TRACK_COUNT);
     menu_labels[LABEL_TRACK_NAME].text[0] = menu_track_names[game_selection.track];
@@ -130,6 +132,29 @@ void track_menu_input(MENU_LABEL_ID object)
     FUNCTION_MARKER(0x80094E4C, "PRES.BIN");
     uint32 selected = game_selection.track, index, flag;
     static const uint8 warnings[15] = {1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0};
+    if (online_selecting())
+    {
+        static char name[64];
+        uint32 b = pad_inputs[0].pressed;
+        uint32 full = online_track(b & 0xa0 ? b : 1);
+        if (b & 0xa0)
+        {
+            game_selection.track = full % 15;
+            menu_load_track_flag(game_selection.track);
+            audio_play_menu_sound(2);
+        }
+        snprintf(name, sizeof(name), "%s%s", full == 4 ? "MELTDOWN 1" : game_selection.track == 7 ? "MELTDOWN 2" : menu_track_names[game_selection.track], full >= 15 ? " REV" : "");
+        menu_labels[LABEL_TRACK_NAME].text[0] = name;
+        selection_entry_flags(512, 0);
+        selection_entry_flags(512, 1);
+        menu_object_apply_flags(16, menu_objects.node + menu_nav.grp[1]);
+        if (b & 0x5008)
+        {
+            menu_flow.action = b & 0x1000 ? 3 : 1;
+            audio_play_menu_sound(b & 0x1000 ? 3 : 1);
+        }
+        return;
+    }
     XASSERT(selected < UNLOCK_TRACK_COUNT);
     menu_labels[LABEL_TRACK_NAME].text[0] = menu_track_names[selected];
     if (pad_inputs[0].pressed & 0x1000)
@@ -247,7 +272,10 @@ void vehicle_menu_input(MENU_LABEL_ID object)
     XASSERT(selected < UNLOCK_VEHICLE_COUNT);
     menu_labels[LABEL_CAR_NAME].text[0] = menu_vehicle_names[selected];
     mode = game_selection.mode;
-    if ((sint32)mode < 5 || mode == 7 || mode == 11)
+    static const uint8 unlocked[UNLOCK_VEHICLE_COUNT] = {0};
+    if (online_selecting())
+        locks = unlocked;
+    else if ((sint32)mode < 5 || mode == 7 || mode == 11)
         locks = unlocks.vehicle_locked;
     else if (mode >= 8 && mode <= 10)
         locks = mode_vehicle_locks[mode - 8];
@@ -267,7 +295,7 @@ void vehicle_menu_input(MENU_LABEL_ID object)
         menu_flow.action = 3;
         menu_flow.next_scr = 3;
     }
-    else if (flags & 0x8000 && locks[game_selection.vehicle] != 1)
+    else if (flags & 0x8000 && !online_selecting() && locks[game_selection.vehicle] != 1)
     {
         audio_play_menu_sound(2);
         menu_flow.action = 2;

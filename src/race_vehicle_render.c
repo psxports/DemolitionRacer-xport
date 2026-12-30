@@ -154,12 +154,13 @@ void vehicle_update_rumble(uint32 player, uint32 port)
     uint32 first = 0;
     sint32 second = 0;
     uint16 *timer_address = race_input.rumble_timer + port;
-    if (race_flow.standings[port].finished)
+    uint32 vehicle = online_active() ? online_slot() : port;
+    if (race_flow.standings[vehicle].finished)
     {
         pads_set_rumble(player, 0, 0);
         return;
     }
-    if (vehicle_damage[port].flags & 1)
+    if (vehicle_damage[vehicle].flags & 1)
     {
         sint32 timer = (sint16)*timer_address;
         if (timer >= 0)
@@ -167,7 +168,7 @@ void vehicle_update_rumble(uint32 player, uint32 port)
             ++timer;
             second = randPSX() & 255;
             first = randPSX() & 1;
-            if (timer >= 6 && ~vehicle_ground[port].airborne_mask & 15)
+            if (timer >= 6 && ~vehicle_ground[vehicle].airborne_mask & 15)
                 timer = -1;
         }
         *timer_address = (uint16)timer;
@@ -177,10 +178,10 @@ void vehicle_update_rumble(uint32 player, uint32 port)
         uint32 *accumulator_address = race_input.rumble_accumulator + port;
         sint32 accumulator, combined;
         *timer_address = 0;
-        combined = (uint32)vehicle_motion[port].rear_speed + (uint32)vehicle_motion[port].front_speed;
-        if (vehicle_ground[port].airborne_mask != 15 && combined > 0 && vehicle_drive[port].throttle)
+        combined = (uint32)vehicle_motion[vehicle].rear_speed + (uint32)vehicle_motion[vehicle].front_speed;
+        if (vehicle_ground[vehicle].airborne_mask != 15 && combined > 0 && vehicle_drive[vehicle].throttle)
         {
-            sint32 ratio = vehicle_divide(vehicle_product(vehicle_damage[port].total, 70), vehicle_damage[port].limit);
+            sint32 ratio = vehicle_divide(vehicle_product(vehicle_damage[vehicle].total, 70), vehicle_damage[vehicle].limit);
             sint32 scale;
             second = vehicle_product(ratio, combined >> 11) / 128;
             if (second >= 71)
@@ -194,7 +195,7 @@ void vehicle_update_rumble(uint32 player, uint32 port)
         accumulator = *accumulator_address;
         if (accumulator)
         {
-            sint32 ratio = vehicle_divide(vehicle_motion[port].rear_speed, accumulator);
+            sint32 ratio = vehicle_divide(vehicle_motion[vehicle].rear_speed, accumulator);
             first = ratio < 0 || ratio >= 256 ? 255 : (uint32)ratio;
             first |= 1;
         }
@@ -202,7 +203,7 @@ void vehicle_update_rumble(uint32 player, uint32 port)
             *accumulator_address = 0;
         else
         {
-            sint32 ratio = vehicle_divide((sint32)((uint32)vehicle_damage[port].total << 9), vehicle_damage[port].limit);
+            sint32 ratio = vehicle_divide((sint32)((uint32)vehicle_damage[vehicle].total << 9), vehicle_damage[vehicle].limit);
             *accumulator_address = accumulator + 1024u - ratio;
         }
     }

@@ -507,6 +507,12 @@ void hud_set_lap(uint32 player, uint32 lap, uint32 lap_limit)
     POLY_FT4 *packet;
     if ((sint32)lap < 0)
         return;
+    if (online_active())
+    {
+        if (player != online_slot())
+            return;
+        player = 0;
+    }
     shown_players = race_config.last_local_player;
     if ((sint32)shown_players < (sint32)player)
         return;

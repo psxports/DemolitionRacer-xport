@@ -30,14 +30,14 @@ uint32 pads_sample(void)
     PAD_ACTUATOR *actuator;
     for (player = 0; player < 2; ++player)
     {
-        packet = pad_packet_bytes[player];
-        port = player * 16;
+        packet = online_active() ? online_packet(player) : pad_packet_bytes[player];
+        port = online_active() ? 0 : player * 16;
         state = (packet[0] | (uint32)packet[1] << 8) & 0xF0FF;
         pad_inputs[player].type = state;
         if (state == 0x4000 || state == 0x5000 || state == 0x7000)
         {
             actuator = pad_actuators + player;
-            mode = PadGetState((sint32)port);
+            mode = online_active() && player != 0 ? 0 : PadGetState((sint32)port);
             mode = mode <= 1 ? 0 : mode == 4 || mode == 5 ? 3 : mode == 6 ? 1 : 2;
             if (mode == 1)
             {
