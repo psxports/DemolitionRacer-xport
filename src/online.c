@@ -20,7 +20,7 @@ enum
     STAGES = ROUTES * CARS * MODES
 };
 
-static const NET_SESSION_CONFIG config = {"dr", "DRRM", "DRPK", "DRLN", 4, STAGES, CARS, 0x44520102, 37869, xport_frame, 0, 1};
+static const NET_SESSION_CONFIG config = {"dr", "DRRM", "DRPK", "DRLN", 7, STAGES, CARS, 0x44520102, 37869, xport_frame, 0, 1, NET_SESSION_SPARSE};
 
 enum
 {
@@ -803,14 +803,19 @@ static void browser(uint32 buttons)
 typedef struct INPUT_FRAME
 {
     uint32 serial, mask, command[LIMIT], check;
+    uint32 first[LIMIT], first_check, changes, updates;
+    uint32 forwarded[LIMIT], completed[LIMIT];
 } INPUT_FRAME;
 
 static INPUT_FRAME inputs[4];
-static uint32 checksum, applied[LIMIT], seed;
+static uint32 checksum, applied[LIMIT], seed, steps, first_check, first_input;
+static uint32 edges[32], edge_head, edge_count, sampled;
 static uint32 dropped, local_command, epoch;
-static uint64 retry_input;
+static uint32 sent[LIMIT], pending_prior, submitted, sealed;
 static uint32 handoff_tick, witness;
 static INPUT_FRAME confirmed;
+    #define PAIR_INPUT 0x40000000u
+    #define SECOND_INPUT 0x20000000u
     #define CONFIRMED_FRAME 0x80000000u
 
 static INPUT_FRAME *frame_for(uint32 serial)
@@ -824,20 +829,20 @@ static INPUT_FRAME *frame_for(uint32 serial)
     return f;
 }
 
-static sint32 send_frame(uint32 token, const INPUT_FRAME *f);
-
+// each reliable barrier carries both completed world checks, never a predicted input
 static void receive(uint32 token, uint32 serial, uint32 input, uint32 check)
 {
     uint32 replay = serial & CONFIRMED_FRAME;
-    serial &= ~CONFIRMED_FRAME;
+    uint32 pair = serial & PAIR_INPUT, second = serial & SECOND_INPUT;
+    serial &= ~(CONFIRMED_FRAME | PAIR_INPUT | SECOND_INPUT);
     uint32 index = serial % LIMIT;
     serial /= LIMIT;
-    if (!match || index >= drivers || !serial)
+    if (!match || index >= drivers || !serial || (second && !pair))
         return;
-    // a driver may have received the last complete frame before the new owner did
+    uint32 bit = 1u << index;
     if (replay)
     {
-        if (!hosting || tick != handoff_tick || serial != tick || check != checksum || (witness && witness != token))
+        if (!hosting || tick != handoff_tick || serial != tick || (witness && witness != token))
             return;
         uint32 i = 0;
         while (i < drivers && driver_token[i] != token)
@@ -845,29 +850,57 @@ static void receive(uint32 token, uint32 serial, uint32 input, uint32 check)
         if (i == drivers || (dropped & (1u << i)))
             return;
         witness = token;
-        confirmed.command[index] = input;
-        confirmed.mask |= 1u << index;
+        if (pair)
+        {
+            confirmed.first[index] = input;
+            confirmed.command[index] = check;
+            confirmed.changes |= bit;
+        }
+        else if (input == first_check && check == checksum)
+            confirmed.mask = confirmed.changes;
         return;
     }
-    if (hosting && (dropped & (1u << index)))
+    if (hosting ? (driver_token[index] != token || index == slot || (dropped & bit)) : token != host_token)
         return;
-    if (hosting && serial + 1 == tick && driver_token[index] == token && index != slot)
+    if (hosting && serial + 1 == tick && !pair)
     {
         INPUT_FRAME *prior = &inputs[serial % 4];
-        if (prior->serial == serial && prior->check == check && prior->mask == (1u << drivers) - 1)
-            send_frame(token, prior);
+        if (prior->serial == serial && prior->first_check == input && prior->check == check && prior->mask == (1u << drivers) - 1)
+            pending_prior |= bit;
         return;
     }
-    if (serial < tick || serial - tick > 2)
-        return;
-    if ((hosting && (driver_token[index] != token || index == slot)) || (!hosting && token != host_token))
+    if (serial < tick || serial > tick + 1 || (hosting && sealed && serial == tick))
         return;
     INPUT_FRAME *f = frame_for(serial);
-    if (f->mask && f->check != check)
+    if (f->mask & bit)
+        return;
+    if (pair)
+    {
+        if (hosting && (input == DISCONNECTED || check == DISCONNECTED))
+            return;
+        if (second)
+        {
+            if (!(f->changes & bit))
+            {
+                for (uint32 i = 0; i < drivers; ++i)
+                    f->forwarded[i] |= bit;
+            }
+            f->updates |= bit;
+        }
+        else if (f->changes & bit)
+            return;
+        f->first[index] = input;
+        f->command[index] = check;
+        f->changes |= bit;
+        return;
+    }
+    if (!hosting && driver_token[index] != token)
+        return;
+    if (f->mask && (f->check != check || f->first_check != input))
         failed = 1;
+    f->first_check = input;
     f->check = check;
-    f->command[index] = hosting && input == DISCONNECTED ? 0xffff : input;
-    f->mask |= 1u << index;
+    f->mask |= hosting ? bit : (1u << drivers) - 1;
 }
 
 static void begin_match(const NET_SESSION_VIEW *v)
@@ -878,7 +911,8 @@ static void begin_match(const NET_SESSION_VIEW *v)
     slot = LIMIT;
     host_token = v->room.directory.host;
     epoch = v->room.directory.epoch;
-    retry_input = 0;
+    memset(sent, 0, sizeof(sent));
+    pending_prior = submitted = sealed = 0;
     hosting = host_token == v->token;
     for (uint32 i = 0; i < v->player_count; ++i)
     {
@@ -898,7 +932,8 @@ static void begin_match(const NET_SESSION_VIEW *v)
     if (trace)
         fprintf(trace, "START %u %u %u %u\n", match, slot, drivers, v->room.directory.epoch);
     seed = v->seed;
-    tick = failed = 0;
+    steps = tick = failed = edge_head = edge_count = 0;
+    sampled = local_command = 0xffff;
     memset(inputs, 0, sizeof(inputs));
     dropped = handoff_tick = 0;
     paused = 0;
@@ -1417,14 +1452,92 @@ static sint32 abort_match(void)
     return 0;
 }
 
-static sint32 send_frame(uint32 token, const INPUT_FRAME *f)
+// send edges in order even when both transitions fall in the same 15 Hz interval
+static sint32 send_changes(INPUT_FRAME *f, uint32 peer)
 {
-    for (uint32 i = 0; i < drivers; ++i)
+    uint32 mask = f->changes & ~(1u << peer);
+    if (!hosting)
+        mask &= 1u << slot;
+    for (uint32 phase = 0; phase < 2; ++phase)
     {
-        if (net_session_command_send(session, token, match, f->serial * LIMIT + i, f->command[i], f->check) != NET_OK)
-            return 0;
+        uint32 *sent_mask = phase ? f->completed + peer : f->forwarded + peer;
+        uint32 pending = mask & ~*sent_mask;
+        if (phase)
+            pending &= f->updates;
+        for (uint32 i = 0; pending && i < drivers; ++i)
+        {
+            uint32 bit = 1u << i;
+            if (!(pending & bit))
+                continue;
+            uint32 id = PAIR_INPUT | (phase ? SECOND_INPUT : 0) | (f->serial * LIMIT + i);
+            uint32 value = phase ? f->command[i] : f->first[i];
+            if (net_session_command_send(session, driver_token[peer], match, id, f->first[i], value) != NET_OK)
+                return 0;
+            *sent_mask |= bit;
+            pending &= ~bit;
+        }
     }
     return 1;
+}
+
+static void flush_changes(INPUT_FRAME *f)
+{
+    if (!f->changes)
+        return;
+    for (uint32 i = 0; i < drivers; ++i)
+    {
+        if (i != slot && !(dropped & (1u << i)) && (hosting || driver_token[i] == host_token))
+            send_changes(f, i);
+    }
+}
+
+static sint32 send_frame(uint32 peer, INPUT_FRAME *f, uint32 *cursor, sint32 full)
+{
+    uint32 token = driver_token[peer], base = f->serial * LIMIT;
+    if (full)
+    {
+        while (*cursor < drivers)
+        {
+            uint32 i = *cursor;
+            if (net_session_command_send(session, token, match, PAIR_INPUT | SECOND_INPUT | (base + i), f->first[i], f->command[i]) != NET_OK)
+                return 0;
+            ++*cursor;
+        }
+    }
+    else if (!send_changes(f, peer))
+        return 0;
+    if (*cursor <= drivers && net_session_command_send(session, token, match, base + slot, f->first_check, f->check) != NET_OK)
+        return 0;
+    *cursor = drivers + 1;
+    return 1;
+}
+
+static void submit_input(void)
+{
+    if (!witness && tick == handoff_tick && tick > 1)
+    {
+        const INPUT_FRAME *prior = &inputs[(tick - 1) % 4];
+        uint32 base = CONFIRMED_FRAME | ((tick - 1) * LIMIT);
+        while (submitted < drivers)
+        {
+            uint32 id = PAIR_INPUT | (base + submitted);
+            if (net_session_command_send(session, host_token, match, id, prior->first[submitted], prior->command[submitted]) != NET_OK)
+                return;
+            ++submitted;
+        }
+        if (submitted == drivers)
+        {
+            if (net_session_command_send(session, host_token, match, base + slot, prior->first_check, prior->check) != NET_OK)
+                return;
+            submitted = 0;
+            witness = 1;
+        }
+    }
+    for (uint32 i = 0; i < drivers; ++i)
+    {
+        if (driver_token[i] == host_token)
+            send_frame(i, frame_for(tick), &submitted, 0);
+    }
 }
 
 // the elected driver continues with the last input sampled before the handoff
@@ -1446,13 +1559,20 @@ static sint32 change_host(const NET_SESSION_VIEW *v)
     hosting = next == v->token;
     lobby_host = next;
     handoff_tick = tick;
-    confirmed.mask = witness = 0;
-    retry_input = 0;
+    memset(&confirmed, 0, sizeof(confirmed));
+    witness = 0;
+    memset(sent, 0, sizeof(sent));
+    pending_prior = submitted = sealed = 0;
     if (tick)
     {
         INPUT_FRAME *f = frame_for(tick);
-        f->mask = 0;
+        memset(f, 0, sizeof(*f));
+        f->serial = tick;
+        f->first_check = first_check;
         f->check = checksum;
+        f->first[slot] = first_input;
+        f->command[slot] = local_command;
+        f->changes = f->updates = 1u << slot;
         if (hosting)
         {
             f->mask = 1u << slot;
@@ -1499,9 +1619,23 @@ sint32 online_step(uint32 kind, uint32 scene)
     }
     if (failed || !v->admitted || v->match != match || !v->room.directory.playing || !(raw & 0x1008))
         return abort_match();
-    if ((v->room.directory.host != host_token || v->room.directory.epoch != epoch) && !change_host(v))
+    // retain transitions sampled while the preceding barrier is blocked
+    if ((raw ^ sampled) & 0x8000ffffu)
+    {
+        if (edge_count == 32)
+            return abort_match();
+        edges[(edge_head + edge_count++) % 32] = raw;
+    }
+    sampled = raw;
+    sint32 second = steps & 1;
+    if (!second && (v->room.directory.host != host_token || v->room.directory.epoch != epoch) && !change_host(v))
         return abort_match();
-    if (!tick)
+    if (second)
+    {
+        if (tick)
+            memcpy(applied, frame_for(tick)->command, sizeof(applied));
+    }
+    else if (!tick)
     {
         net_session_loaded(session, match);
         if (!v->prepared)
@@ -1510,14 +1644,28 @@ sint32 online_step(uint32 kind, uint32 scene)
     else
     {
         INPUT_FRAME *f = frame_for(tick);
-        if (hosting && tick == handoff_tick && confirmed.mask == (1u << drivers) - 1)
+        // repair a one-step handoff gap outside the receive callback
+        for (uint32 i = 0; pending_prior && i < drivers; ++i)
+        {
+            if (!(pending_prior & (1u << i)))
+                continue;
+            if (!send_frame(i, &inputs[(tick - 1) % 4], &sent[i], 1) && xport_frame() <= deadline)
+                return 0;
+            sent[i] = 0;
+            pending_prior &= ~(1u << i);
+        }
+        if (hosting && !sealed && tick == handoff_tick && confirmed.mask == (1u << drivers) - 1)
         {
             if (confirmed.command[slot] != local_command)
                 return abort_match();
+            if (confirmed.first[slot] != first_input)
+                return abort_match();
+            memcpy(f->first, confirmed.first, sizeof(f->first));
             memcpy(f->command, confirmed.command, sizeof(f->command));
+            f->changes = confirmed.mask;
             f->mask = confirmed.mask;
         }
-        else if (hosting)
+        else if (hosting && !sealed)
         {
             for (uint32 i = 0; i < drivers; ++i)
             {
@@ -1528,42 +1676,56 @@ sint32 online_step(uint32 kind, uint32 scene)
                     dropped |= bit;
                 if (dropped & bit)
                 {
-                    f->command[i] = DISCONNECTED;
+                    if (applied[i] != DISCONNECTED && f->command[i] != DISCONNECTED)
+                    {
+                        // supersede any edge already forwarded before the disconnect
+                        if (f->changes & bit)
+                        {
+                            f->updates |= bit;
+                            for (uint32 j = 0; j < drivers; ++j)
+                                f->completed[j] &= ~bit;
+                        }
+                        f->changes |= bit;
+                    }
+                    f->first[i] = f->command[i] = DISCONNECTED;
                     f->mask |= bit;
                 }
             }
         }
-        else if (xport_frame() >= retry_input && f->mask != (1u << drivers) - 1)
-        {
-            if (tick == handoff_tick && tick > 1)
-            {
-                const INPUT_FRAME *prior = &inputs[(tick - 1) % 4];
-                for (uint32 i = 0; i < drivers; ++i)
-                {
-                    net_session_command_send(session, host_token, match, CONFIRMED_FRAME | ((tick - 1) * LIMIT + i), applied[i], prior->check);
-                }
-            }
-            net_session_command_send(session, host_token, match, tick * LIMIT + slot, local_command, checksum);
-            retry_input = xport_frame() + FIELD_RATE / 4;
-        }
+        else if (!hosting && submitted <= drivers)
+            submit_input();
         if (f->mask != (1u << drivers) - 1)
+        {
+            if (hosting)
+                flush_changes(f);
             return !hosting && xport_frame() > deadline ? abort_match() : 0;
-        if (f->check != checksum || f->command[slot] == DISCONNECTED)
+        }
+        for (uint32 i = 0; i < drivers; ++i)
+        {
+            if (!(f->changes & (1u << i)))
+                f->first[i] = f->command[i] = applied[i];
+        }
+        if (f->first_check != first_check || f->check != checksum || f->first[slot] != first_input || f->command[slot] != local_command)
             return abort_match();
         if (hosting)
         {
+            sealed = 1;
             for (uint32 j = 0; j < drivers; ++j)
             {
                 if (j == slot || (dropped & (1u << j)))
                     continue;
-                if (!send_frame(driver_token[j], f))
+                if (!send_frame(j, f, &sent[j], tick == handoff_tick))
+                {
+                    if (xport_frame() <= deadline)
+                        return 0;
                     dropped |= 1u << j;
+                }
             }
         }
         else
         {
             // only a complete frame matching the local world qualifies for recovery
-            sint32 result = net_session_command_confirmed(session, match, tick);
+            sint32 result = net_session_command_confirmed(session, match, steps);
             if (trace && (tick == 2 || tick == handoff_tick + 1))
             {
                 NET_STATS stats;
@@ -1571,34 +1733,79 @@ sint32 online_step(uint32 kind, uint32 scene)
                 fprintf(trace, "REPLICA %u %u %d %d\n", tick, epoch, result, relay);
             }
         }
-        memcpy(applied, f->command, sizeof(applied));
+        memcpy(applied, f->first, sizeof(applied));
     }
     unpack(0, applied[slot]);
     unpack(1, 0xffff);
-    checksum = world_check(kind, scene);
-    ++tick;
-    local_command = raw;
-    if (hosting)
+    INPUT_FRAME *next = frame_for(tick + 1);
+    uint32 bit = 1u << slot;
+    if (edge_count)
     {
-        INPUT_FRAME *f = frame_for(tick);
-        f->mask |= 1u << slot;
-        f->command[slot] = raw;
-        f->check = checksum;
+        raw = edges[edge_head];
+        edge_head = (edge_head + 1) % 32;
+        --edge_count;
+    }
+    // sample axes every third 30 Hz step without shifting the schedule on edges
+    else if ((steps + 1) % 3)
+        raw = second ? first_input : local_command;
+    if (!second)
+    {
+        first_check = world_check(kind, scene);
+        next->first[slot] = next->command[slot] = first_input = raw;
+        if (raw != local_command)
+            next->changes |= bit;
+        flush_changes(next);
     }
     else
     {
-        net_session_command_send(session, host_token, match, tick * LIMIT + slot, local_command, checksum);
-        retry_input = xport_frame() + FIELD_RATE / 4;
+        checksum = world_check(kind, scene);
+        next->command[slot] = local_command = raw;
+        if (raw != first_input)
+        {
+            if (!(next->changes & bit))
+            {
+                for (uint32 i = 0; i < drivers; ++i)
+                    next->forwarded[i] |= bit;
+            }
+            next->changes |= bit;
+            next->updates |= bit;
+        }
+        ++tick;
+        if (hosting)
+        {
+            sealed = 0;
+            memset(sent, 0, sizeof(sent));
+            if (next->mask && (next->check != checksum || next->first_check != first_check))
+                return abort_match();
+            next->mask |= bit;
+            next->first_check = first_check;
+            next->check = checksum;
+            flush_changes(next);
+        }
+        else
+        {
+            next->first_check = first_check;
+            next->check = checksum;
+            submitted = 0;
+            submit_input();
+        }
+        deadline = xport_frame() + FIELD_RATE * (hosting ? 5 : 18);
     }
-    deadline = xport_frame() + FIELD_RATE * (hosting ? 5 : 18);
-    srandPSX(seed + tick);
+    ++steps;
+    srandPSX(seed + steps);
     if (trace)
     {
-        if (kind == FRAME_SINGLE && !(tick % 15))
+        if (drivers == 2 && !(steps % 60))
         {
-            fprintf(trace, "VIEW %u %u %d %d %d %d %d %d\n", tick, slot, vehicle_damage[slot].total, vehicle_damage[slot].displayed, vehicle_damage[slot].limit, vehicle_damage[0].total, vehicle_position[slot].x, vehicle_position[0].x);
+            NET_STATS stats;
+            if (net_session_peer_stats(session, driver_token[slot ^ 1], &stats) == NET_OK)
+                fprintf(trace, "NET %u %u %u %u %u %d\n", steps, (uint32)xport_frame(), (uint32)stats.sent_messages, (uint32)stats.sent_bytes, (uint32)stats.received_bytes, stats.relay);
         }
-        fprintf(trace, "STEP %u %u %08x %u %u %u", tick, kind, checksum, slot, drivers, race_config.vehicle_count);
+        if (kind == FRAME_SINGLE && !(steps % 15))
+        {
+            fprintf(trace, "VIEW %u %u %d %d %d %d %d %d\n", steps, slot, vehicle_damage[slot].total, vehicle_damage[slot].displayed, vehicle_damage[slot].limit, vehicle_damage[0].total, vehicle_position[slot].x, vehicle_position[0].x);
+        }
+        fprintf(trace, "STEP %u %u %08x %u %u %u", steps, kind, second ? checksum : first_check, slot, drivers, race_config.vehicle_count);
         for (uint32 i = 0; i < drivers; ++i)
             fprintf(trace, " %04x", applied[i]);
         fprintf(trace, "\n");
